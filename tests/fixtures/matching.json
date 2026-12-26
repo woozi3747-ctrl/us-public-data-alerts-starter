@@ -1,0 +1,11 @@
+[
+ ["battery", "Lithium-ion batteries", true],
+ ["watch", "Smart watches recalled", true],
+ ["car seat", "Infant Car-Seats", true],
+ ["lamp", "Headlamp", false],
+ ["car", "Scarf and carbon monoxide", false],
+ ["peanut", "Peanutty granola", false],
+ ["toy", "Wooden toys", true],
+ ["a.b", "axb", false],
+ [" ", "anything", false]
+]

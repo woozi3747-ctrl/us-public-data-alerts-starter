@@ -1,0 +1,565 @@
+[
+ {
+  "name": "federal register: two pages, OR terms, one id already seen",
+  "source": "federal-register",
+  "opts": {
+   "terms": [
+    "tariff",
+    "export control"
+   ],
+   "types": [
+    "RULE"
+   ],
+   "days": 30
+  },
+  "seen": [
+   "2026-00003"
+  ],
+  "limit": 20,
+  "expected": {
+   "result": {
+    "records": [
+     {
+      "source": "federal-register",
+      "id": "2026-00002",
+      "date": "2026-01-10",
+      "title": "Tariff change one",
+      "summary": "Made-up abstract for 2026-00002.",
+      "url": "https://www.federalregister.gov/d/2026-00002",
+      "details": {
+       "type": "Rule",
+       "agencies": [
+        "Example Agency"
+       ],
+       "effective_on": null,
+       "comments_close_on": "2026-02-01"
+      }
+     },
+     {
+      "source": "federal-register",
+      "id": "2026-00001",
+      "date": "2026-01-05",
+      "title": "Export control update",
+      "summary": "Made-up abstract for 2026-00001.",
+      "url": "https://www.federalregister.gov/d/2026-00001",
+      "details": {
+       "type": "Rule",
+       "agencies": [
+        "Example Agency"
+       ],
+       "effective_on": null,
+       "comments_close_on": "2026-02-01"
+      }
+     }
+    ],
+    "stopped_at_limit": false,
+    "not_checked": []
+   },
+   "requests": [
+    {
+     "url": "https://www.federalregister.gov/api/v1/documents.json?per_page=100&order=newest&conditions%5Bpublication_date%5D%5Bgte%5D=2026-01-01&conditions%5Btype%5D%5B%5D=RULE&conditions%5Bterm%5D=tariff+%7C+%22export+control%22&fields%5B%5D=title&fields%5B%5D=type&fields%5B%5D=abstract&fields%5B%5D=document_number&fields%5B%5D=html_url&fields%5B%5D=publication_date&fields%5B%5D=agencies&fields%5B%5D=effective_on&fields%5B%5D=comments_close_on"
+    },
+    {
+     "url": "https://www.federalregister.gov/api/v1/documents.json?page=2"
+    }
+   ]
+  }
+ },
+ {
+  "name": "federal register: stops at the limit without fetching page two",
+  "source": "federal-register",
+  "opts": {
+   "days": 30
+  },
+  "limit": 1,
+  "expected": {
+   "result": {
+    "records": [
+     {
+      "source": "federal-register",
+      "id": "2026-00003",
+      "date": "2026-01-20",
+      "title": "Tariff change two",
+      "summary": "Made-up abstract for 2026-00003.",
+      "url": "https://www.federalregister.gov/d/2026-00003",
+      "details": {
+       "type": "Rule",
+       "agencies": [
+        "Example Agency"
+       ],
+       "effective_on": null,
+       "comments_close_on": "2026-02-01"
+      }
+     }
+    ],
+    "stopped_at_limit": true,
+    "not_checked": []
+   },
+   "requests": [
+    {
+     "url": "https://www.federalregister.gov/api/v1/documents.json?per_page=100&order=newest&conditions%5Bpublication_date%5D%5Bgte%5D=2026-01-01&fields%5B%5D=title&fields%5B%5D=type&fields%5B%5D=abstract&fields%5B%5D=document_number&fields%5B%5D=html_url&fields%5B%5D=publication_date&fields%5B%5D=agencies&fields%5B%5D=effective_on&fields%5B%5D=comments_close_on"
+    }
+   ]
+  }
+ },
+ {
+  "name": "fda: whole-word match and compact dates",
+  "source": "fda",
+  "opts": {
+   "product": "food",
+   "match": [
+    "peanut"
+   ],
+   "days": 30
+  },
+  "limit": 20,
+  "expected": {
+   "result": {
+    "records": [
+     {
+      "source": "fda",
+      "id": "food:F-0003-2026",
+      "date": "2026-01-28",
+      "title": "Peanut  Butter\nCups",
+      "summary": "Undeclared allergen",
+      "url": "https://api.fda.gov/food/enforcement.json?search=recall_number:%22F-0003-2026%22",
+      "details": {
+       "classification": "Class I",
+       "status": "Ongoing",
+       "firm": "Example Foods LLC",
+       "distribution": "Nationwide"
+      }
+     },
+     {
+      "source": "fda",
+      "id": "food:F-0001-2026",
+      "date": "2026-01-14",
+      "title": "Trail mix",
+      "summary": "May contain peanuts",
+      "url": "https://api.fda.gov/food/enforcement.json?search=recall_number:%22F-0001-2026%22",
+      "details": {
+       "classification": "Class I",
+       "status": "Ongoing",
+       "firm": "Example Foods LLC",
+       "distribution": "Nationwide"
+      }
+     }
+    ],
+    "stopped_at_limit": false,
+    "not_checked": []
+   },
+   "requests": [
+    {
+     "url": "https://api.fda.gov/food/enforcement.json?search=report_date:[20260101+TO+20260131]&limit=1000&skip=0&sort=report_date:desc"
+    }
+   ]
+  }
+ },
+ {
+  "name": "fda: 404 means no matches, not a failure",
+  "source": "fda",
+  "opts": {
+   "product": "drug",
+   "days": 30
+  },
+  "limit": 20,
+  "expected": {
+   "result": {
+    "records": [],
+    "stopped_at_limit": false,
+    "not_checked": []
+   },
+   "requests": [
+    {
+     "url": "https://api.fda.gov/drug/enforcement.json?search=report_date:[20260101+TO+20260131]&limit=1000&skip=0&sort=report_date:desc"
+    }
+   ]
+  }
+ },
+ {
+  "name": "cpsc: plural match, newest update first",
+  "source": "cpsc",
+  "opts": {
+   "match": [
+    "battery"
+   ],
+   "days": 30
+  },
+  "limit": 20,
+  "expected": {
+   "result": {
+    "records": [
+     {
+      "source": "cpsc",
+      "id": "20002",
+      "date": "2026-01-25",
+      "title": "Example E-Bike Lithium-Ion Batteries Recalled",
+      "summary": "Made-up notice 20002.",
+      "url": "https://www.cpsc.gov/Recalls/example-20002",
+      "details": {
+       "recall_date": "2020-03-01",
+       "products": [
+        "E-bike batteries"
+       ],
+       "hazards": [
+        "Fire hazard"
+       ],
+       "remedies": [
+        "Refund"
+       ],
+       "upcs": [
+        "000000000000"
+       ]
+      }
+     },
+     {
+      "source": "cpsc",
+      "id": "26003",
+      "date": "2026-01-15",
+      "title": "Example Scooter Recalled",
+      "summary": "Made-up notice 26003.",
+      "url": "https://www.cpsc.gov/Recalls/example-26003",
+      "details": {
+       "recall_date": "2026-01-15",
+       "products": [
+        "Battery packs"
+       ],
+       "hazards": [
+        "Fire hazard"
+       ],
+       "remedies": [
+        "Refund"
+       ],
+       "upcs": [
+        "000000000000"
+       ]
+      }
+     }
+    ],
+    "stopped_at_limit": false,
+    "not_checked": []
+   },
+   "requests": [
+    {
+     "url": "https://www.saferproducts.gov/RestWebServices/Recall?format=json&LastPublishDateStart=2026-01-01&LastPublishDateEnd=2026-01-31"
+    }
+   ]
+  }
+ },
+ {
+  "name": "nhtsa: a 400 is reported as not checked",
+  "source": "nhtsa",
+  "opts": {
+   "vehicles": [
+    [
+     "honda",
+     "accord sport",
+     "2020"
+    ],
+    [
+     "honda",
+     "accord",
+     "2020"
+    ]
+   ]
+  },
+  "limit": 20,
+  "expected": {
+   "result": {
+    "records": [
+     {
+      "source": "nhtsa",
+      "id": "00v001000|honda|accord|2020",
+      "date": "2020-12-10",
+      "title": "ELECTRICAL SYSTEM",
+      "summary": "Made-up summary.",
+      "url": "https://api.nhtsa.gov/recalls/campaignNumber?campaignNumber=00V001000",
+      "details": {
+       "vehicle": "honda accord 2020",
+       "campaign": "00V001000",
+       "consequence": "Made-up consequence.",
+       "remedy": "Made-up remedy.",
+       "park_it": false,
+       "park_outside": true
+      }
+     }
+    ],
+    "stopped_at_limit": false,
+    "not_checked": [
+     {
+      "vehicle": "honda accord sport 2020",
+      "error": "HTTP 400 from https://api.nhtsa.gov/recalls/recallsByVehicle: {\"Count\":0,\"Message\":\"Bad request\"}"
+     }
+    ]
+   },
+   "requests": [
+    {
+     "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=honda&model=accord+sport&modelYear=2020"
+    },
+    {
+     "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=honda&model=accord&modelYear=2020"
+    }
+   ]
+  }
+ },
+ {
+  "name": "usaspending: same Award ID, different award; reads page two",
+  "source": "usaspending",
+  "opts": {
+   "terms": [
+    "cybersecurity"
+   ],
+   "min_amount": 100000,
+   "agency": "Department of Example",
+   "days": 30
+  },
+  "seen": [
+   "CONT_AWD_000",
+   "CONT_AWD_001",
+   "CONT_AWD_002",
+   "CONT_AWD_003",
+   "CONT_AWD_004",
+   "CONT_AWD_005",
+   "CONT_AWD_006",
+   "CONT_AWD_007",
+   "CONT_AWD_008",
+   "CONT_AWD_009",
+   "CONT_AWD_010",
+   "CONT_AWD_011",
+   "CONT_AWD_012",
+   "CONT_AWD_013",
+   "CONT_AWD_014",
+   "CONT_AWD_015",
+   "CONT_AWD_016",
+   "CONT_AWD_017",
+   "CONT_AWD_018",
+   "CONT_AWD_019",
+   "CONT_AWD_020",
+   "CONT_AWD_021",
+   "CONT_AWD_022",
+   "CONT_AWD_023",
+   "CONT_AWD_024",
+   "CONT_AWD_025",
+   "CONT_AWD_026",
+   "CONT_AWD_027",
+   "CONT_AWD_028",
+   "CONT_AWD_029",
+   "CONT_AWD_030",
+   "CONT_AWD_031",
+   "CONT_AWD_032",
+   "CONT_AWD_033",
+   "CONT_AWD_034",
+   "CONT_AWD_035",
+   "CONT_AWD_036",
+   "CONT_AWD_037",
+   "CONT_AWD_038",
+   "CONT_AWD_039",
+   "CONT_AWD_040",
+   "CONT_AWD_041",
+   "CONT_AWD_042",
+   "CONT_AWD_043",
+   "CONT_AWD_044",
+   "CONT_AWD_045",
+   "CONT_AWD_046",
+   "CONT_AWD_047",
+   "CONT_AWD_048",
+   "CONT_AWD_049",
+   "CONT_AWD_050",
+   "CONT_AWD_051",
+   "CONT_AWD_052",
+   "CONT_AWD_053",
+   "CONT_AWD_054",
+   "CONT_AWD_055",
+   "CONT_AWD_056",
+   "CONT_AWD_057",
+   "CONT_AWD_058",
+   "CONT_AWD_059",
+   "CONT_AWD_060",
+   "CONT_AWD_061",
+   "CONT_AWD_062",
+   "CONT_AWD_063",
+   "CONT_AWD_064",
+   "CONT_AWD_065",
+   "CONT_AWD_066",
+   "CONT_AWD_067",
+   "CONT_AWD_068",
+   "CONT_AWD_069",
+   "CONT_AWD_070",
+   "CONT_AWD_071",
+   "CONT_AWD_072",
+   "CONT_AWD_073",
+   "CONT_AWD_074",
+   "CONT_AWD_075",
+   "CONT_AWD_076",
+   "CONT_AWD_077",
+   "CONT_AWD_078",
+   "CONT_AWD_079",
+   "CONT_AWD_080",
+   "CONT_AWD_081",
+   "CONT_AWD_082",
+   "CONT_AWD_083",
+   "CONT_AWD_084",
+   "CONT_AWD_085",
+   "CONT_AWD_086",
+   "CONT_AWD_087",
+   "CONT_AWD_088",
+   "CONT_AWD_089",
+   "CONT_AWD_090",
+   "CONT_AWD_091",
+   "CONT_AWD_092",
+   "CONT_AWD_093",
+   "CONT_AWD_094",
+   "CONT_AWD_095",
+   "CONT_AWD_096",
+   "CONT_AWD_097",
+   "CONT_AWD_098"
+  ],
+  "limit": 20,
+  "expected": {
+   "result": {
+    "records": [
+     {
+      "source": "usaspending",
+      "id": "CONT_AWD_099",
+      "date": "2026-01-11",
+      "title": "EXAMPLE CONTRACTOR 99",
+      "summary": "MADE-UP SERVICES",
+      "url": "https://www.usaspending.gov/award/CONT_AWD_099",
+      "details": {
+       "award_id": "0001",
+       "amount_usd": 100099.5,
+       "agency": "Department of Example",
+       "sub_agency": null,
+       "start_date": "2026-01-11",
+       "end_date": null
+      }
+     },
+     {
+      "source": "usaspending",
+      "id": "CONT_AWD_100",
+      "date": "2026-01-02",
+      "title": "EXAMPLE CONTRACTOR 100",
+      "summary": "MADE-UP SERVICES",
+      "url": "https://www.usaspending.gov/award/CONT_AWD_100",
+      "details": {
+       "award_id": "0001",
+       "amount_usd": 100100.5,
+       "agency": "Department of Example",
+       "sub_agency": null,
+       "start_date": "2026-01-02",
+       "end_date": null
+      }
+     }
+    ],
+    "stopped_at_limit": false,
+    "not_checked": []
+   },
+   "requests": [
+    {
+     "url": "https://api.usaspending.gov/api/v2/search/spending_by_award/",
+     "body": {
+      "filters": {
+       "award_type_codes": [
+        "A",
+        "B",
+        "C",
+        "D"
+       ],
+       "time_period": [
+        {
+         "start_date": "2026-01-01",
+         "end_date": "2026-01-31",
+         "date_type": "new_awards_only"
+        }
+       ],
+       "keywords": [
+        "cybersecurity"
+       ],
+       "award_amounts": [
+        {
+         "lower_bound": 100000
+        }
+       ],
+       "agencies": [
+        {
+         "type": "awarding",
+         "tier": "toptier",
+         "name": "Department of Example"
+        }
+       ]
+      },
+      "fields": [
+       "Award ID",
+       "Recipient Name",
+       "Award Amount",
+       "Awarding Agency",
+       "Awarding Sub Agency",
+       "Base Obligation Date",
+       "Start Date",
+       "End Date",
+       "Description",
+       "generated_internal_id"
+      ],
+      "limit": 100,
+      "page": 1,
+      "sort": "Base Obligation Date",
+      "order": "desc",
+      "subawards": false
+     }
+    },
+    {
+     "url": "https://api.usaspending.gov/api/v2/search/spending_by_award/",
+     "body": {
+      "filters": {
+       "award_type_codes": [
+        "A",
+        "B",
+        "C",
+        "D"
+       ],
+       "time_period": [
+        {
+         "start_date": "2026-01-01",
+         "end_date": "2026-01-31",
+         "date_type": "new_awards_only"
+        }
+       ],
+       "keywords": [
+        "cybersecurity"
+       ],
+       "award_amounts": [
+        {
+         "lower_bound": 100000
+        }
+       ],
+       "agencies": [
+        {
+         "type": "awarding",
+         "tier": "toptier",
+         "name": "Department of Example"
+        }
+       ]
+      },
+      "fields": [
+       "Award ID",
+       "Recipient Name",
+       "Award Amount",
+       "Awarding Agency",
+       "Awarding Sub Agency",
+       "Base Obligation Date",
+       "Start Date",
+       "End Date",
+       "Description",
+       "generated_internal_id"
+      ],
+      "limit": 100,
+      "page": 2,
+      "sort": "Base Obligation Date",
+      "order": "desc",
+      "subawards": false
+     }
+    }
+   ]
+  }
+ }
+]

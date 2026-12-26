@@ -1,0 +1,40 @@
+# A free daily alert. Copy this file to .github/workflows/ in your own copy of this
+# repository and edit the "watch" lines. When something new appears, it opens an
+# issue, and GitHub notifies everyone who watches the repository. In a fork, turn on
+# Issues (Settings) and Actions (Actions tab) first; both start switched off.
+# The first run opens one issue with what is already in the window.
+name: Daily public data alert
+on:
+  schedule:
+    - cron: "17 13 * * *" # every day at 13:17 UTC
+  workflow_dispatch:
+permissions:
+  contents: write # saves seen-alerts.json
+  issues: write
+concurrency: daily-alert
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Look for new records
+        run: |
+          watch() { python3 python/alerts.py "$@" --state seen-alerts.json >> new.txt; }
+          watch federal-register --term tariff --type RULE --type PRORULE
+          watch cpsc --match battery --match charger
+          watch fda --product food --match peanut
+      - name: Open an issue
+        if: ${{ hashFiles('new.txt') != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s new.txt || exit 0
+          # Indented text is shown as is, so names in the data cannot ping anyone.
+          { echo "New records. Check each one at its official link."; echo; sed 's/^/    /' new.txt | head -c 60000; } > body.md
+          gh issue create --title "New public data records $(date -u +%F)" --body-file body.md
+      - name: Remember what was shown
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add seen-alerts.json
+          git diff --cached --quiet || { git commit -m "Update seen alerts" && git push; }

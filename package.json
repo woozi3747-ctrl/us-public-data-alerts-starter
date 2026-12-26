@@ -1,0 +1,17 @@
+{
+  "name": "us-public-data-alerts-starter",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency Python and Node examples, plus a local MCP server, for five keyless U.S. government APIs.",
+  "keywords": ["federal-register", "openfda", "cpsc", "nhtsa", "usaspending", "recalls", "government-data", "mcp", "mcp-server"],
+  "homepage": "https://signaldata-lab.pages.dev/",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=18.19" },
+  "bin": { "us-public-data-alerts-mcp": "mcp/server.mjs" },
+  "scripts": {
+    "test": "node --test tests/alerts.test.mjs tests/mcp.test.mjs && python3 -m unittest discover -s tests",
+    "live-check": "node scripts/live-check.mjs",
+    "mcp": "node mcp/server.mjs"
+  }
+}
