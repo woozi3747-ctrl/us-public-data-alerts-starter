@@ -2,16 +2,17 @@
 
 > Zero-dependency Python and Node scripts, plus a local MCP server, that read five keyless U.S. government APIs: Federal Register documents, openFDA recalls, CPSC consumer product recalls, NHTSA vehicle recalls and USAspending contract awards. MIT licensed.
 
-Every source returns the same record shape: source, id, date (YYYY-MM-DD), title, summary, url, details. The `--state FILE` option prints only records not shown before. Results are informational; confirm each one at its official link.
+In the two scripts every source returns the same record shape: source, id, date (YYYY-MM-DD), title, summary, url, details. The `--state FILE` option prints only records not shown before. Results are informational; confirm each one at its official link.
 
 ## Code
 
 - [README](README.md): quick start, options, output and MCP setup
 - [python/alerts.py](python/alerts.py): command line script and importable module, standard library only
 - [node/alerts.mjs](node/alerts.mjs): the same commands for Node
-- [mcp/server.mjs](mcp/server.mjs): local MCP server over stdio with five read-only tools
+- [mcp/server.mjs](mcp/server.mjs): local MCP server with six read-only tools; `check_products` checks up to 10 product names, brands with a product ("J Crew sweater") or UPCs against CPSC and FDA recalls
+- [mcp/README.md](mcp/README.md): MCP tools, inputs, limits and changes from version 0.1
 - [server.json](server.json): MCP Registry manifest for the server (io.github.woozi3747-ctrl/us-public-data-alerts-starter)
-- [Dockerfile](Dockerfile): node:22-alpine image that starts the MCP server over stdio
+- [Dockerfile](Dockerfile): node:22-alpine image that starts the MCP server (stdio, or HTTP when PORT is set)
 
 ## Notes
 

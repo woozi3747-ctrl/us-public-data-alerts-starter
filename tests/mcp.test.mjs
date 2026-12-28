@@ -1,75 +1,368 @@
+import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { createInterface } from 'node:readline';
-import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
+import { handleMessage, PROTOCOLS, SERVER, INSTRUCTIONS } from '../mcp/src/core.mjs';
+import { TOOLS, isoDate, OPENFDA_CREDIT } from '../mcp/src/tools.mjs';
+import { configure, resetNet } from '../mcp/src/net.mjs';
+import { handleRequest } from '../mcp/src/endpoint.mjs';
+import { startMock } from './mcp-mock.mjs';
 
-const path = (p) => fileURLToPath(new URL(p, import.meta.url));
+let mock;
+before(async () => { mock = await startMock(); });
+after(() => mock.close());
+const use = (extra = {}) => configure({ upstream: mock.url, sleep: async () => {}, fdaKey: null, ...extra });
+beforeEach(() => { resetNet(); use(); mock.seen.length = 0; for (const s of Object.values(mock.state)) s.clear?.(); mock.state.missing = 0; });
+const rpc = (method, params, id = 1) => handleMessage({ jsonrpc: '2.0', id, method, params });
+const call = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result;
+const good = async (name, args) => { const r = await call(name, args); assert.equal(r.isError, false, r.content[0].text); assert.deepEqual(JSON.parse(r.content[0].text), r.structuredContent); return r.structuredContent; };
+const bad = async (name, args, re) => { const r = await call(name, args); assert.equal(r.isError, true, JSON.stringify(args)); assert.equal(r.structuredContent, undefined); if (re) assert.match(r.content[0].text, re); return r.content[0].text; };
 
-// Sends every line at once, closes stdin and returns the replies keyed by id.
-async function talk(...messages) {
-  const child = spawn(process.execPath, ['--import', path('./mock-fetch.mjs'), path('../mcp/server.mjs')]);
-  child.stdin.end(messages.map((m) => (typeof m === 'string' ? m : JSON.stringify({ jsonrpc: '2.0', ...m }))).join('\n'));
-  const replies = new Map();
-  for await (const line of createInterface({ input: child.stdout })) {
-    const reply = JSON.parse(line);
-    replies.set(reply.id, reply);
+test('initialize never agrees to a version it does not support', async () => {
+  for (const v of PROTOCOLS) assert.equal((await rpc('initialize', { protocolVersion: v })).result.protocolVersion, v);
+  assert.equal((await rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion, PROTOCOLS[0]);
+});
+test('every tool is read-only and says when to use it and when not', () => {
+  assert.equal(TOOLS.length, 6);
+  for (const t of TOOLS) {
+    assert.deepEqual([t.annotations.readOnlyHint, t.annotations.destructiveHint], [true, false]);
+    assert.match(t.description, /Use it|with the defect/); assert.match(t.description, /\bnot\b|cannot/);
+    for (const p of Object.values(t.inputSchema.properties)) assert.ok(p.description);
   }
-  return replies;
-}
-const call = (id, name, args) => ({ id, method: 'tools/call', params: { name, arguments: args } });
-
-test('handshake, tool list and protocol errors', async () => {
-  const r = await talk(
-    { id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } },
-    { method: 'notifications/initialized' },
-    { id: 2, method: 'tools/list' },
-    { id: 3, method: 'ping' },
-    { id: 4, method: 'resources/list' },
-    call(5, 'nope', {}),
-    { id: 6, method: 'initialize', params: { protocolVersion: '1999-01-01' } },
-    'not json',
-  );
-  assert.equal(r.size, 7);
-  assert.equal(r.get(1).result.protocolVersion, '2025-06-18');
-  assert.equal(r.get(6).result.protocolVersion, '2025-11-25');
-  assert.equal(r.get(2).result.tools.length, 5);
-  for (const tool of r.get(2).result.tools) {
-    assert.equal(tool.annotations.readOnlyHint, true);
-    assert.equal(tool.source, undefined);
-  }
-  assert.deepEqual(r.get(3).result, {});
-  assert.equal(r.get(4).error.code, -32601);
-  assert.equal(r.get(5).error.code, -32602);
-  assert.equal(r.get(null).error.code, -32700);
 });
 
-test('every tool returns records', async () => {
-  const r = await talk(
-    call(1, 'search_federal_register', { terms: ['tariff'], limit: 1 }),
-    call(2, 'search_fda_recalls', { match: ['peanut'] }),
-    call(3, 'search_consumer_product_recalls', { match: ['battery'] }),
-    call(4, 'check_vehicle_recalls', { vehicles: [{ make: 'honda', model: 'accord', year: 2020 }, { make: 'honda', model: 'accord sport', year: 2020 }] }),
-    call(5, 'search_federal_contracts', { min_amount: 1 }),
-  );
-  const out = [1, 2, 3, 4, 5].map((id) => JSON.parse(r.get(id).result.content[0].text));
-  assert.deepEqual(out.map((o) => o.records.length), [1, 2, 2, 1, 10]);
-  assert.equal(out[0].stopped_at_limit, true);
-  assert.equal(out[3].not_checked[0].vehicle, 'honda accord sport 2020');
+test('check_products gives one answer per item: exact, possible, none', async () => {
+  const d = await good('check_products', { items: ['space heater', 'car seat', 'milk', 'garden hose'] });
+  assert.deepEqual(d.results.map((r) => [r.item, r.status]), [['space heater', 'match'], ['car seat', 'possible_match'], ['milk', 'possible_match'], ['garden hose', 'no_match']]);
+  assert.equal(d.results[0].recalls[0].recall_number, '27001'); assert.equal(d.results[0].recalls[0].url, 'https://www.cpsc.gov/Recalls/27001');
+  assert.equal(d.results[1].recalls[0].matched_text.toLowerCase(), 'carseats');
+  // "Undeclared milk" is not a recall of milk, and neither is buttermilk. A person should look at both.
+  assert.deepEqual(d.results[2].recalls.map((r) => [r.recall_number, r.level, r.found_in]), [['F-0002-2099', 'possible', 'reasonForRecall'], ['F-0001-2099', 'possible', 'productDescription']]);
+  assert.equal(d.total, 3); assert.deepEqual(d.not_checked, []);
+  assert.match(d.note, /does not show that a product is safe/); assert.ok(d.source.includes(OPENFDA_CREDIT));
+});
+test('check_products finds one UPC in both agencies, however it is printed', async () => {
+  const [r] = (await good('check_products', { items: ['0-81131-32894-7'] })).results;
+  assert.deepEqual(r.recalls.map((x) => x.source).sort(), ['CPSC', 'FDA food']);
+  for (const item of ['UPC 0 81131 32894 7', 'upc: 081131328947']) assert.equal((await good('check_products', { items: [item] })).results[0].status, 'match', item);
+});
+test('check_products finds a brand and a product that stand apart, and other spellings', async () => {
+  const d = await good('check_products', { items: ['E Xample sweater', 'bedrails', 'Fernmoor bedrails', 'sweater E Xample', 'Fernmoor sweater', 'Quillmark sweaters'] });
+  assert.deepEqual(d.results.map((r) => [r.status, r.recalls[0]?.recall_number, r.recalls[0]?.level, r.recalls[0]?.matched_text]), [
+    ['possible_match', '27004', 'possible', 'E. Xample ... Sweaters'], ['possible_match', '27005', 'possible', 'Bed Rails'], ['possible_match', '27005', 'possible', 'Fernmoor ... Bed Rails'],
+    ['possible_match', '27004', 'possible', 'Sweaters ... E. Xample'], ['no_match', undefined, undefined, undefined], ['possible_match', '27004', 'possible', 'Quillmark ... Sweaters'],
+  ]);
+  assert.equal(d.results[0].recalls[0].url, 'https://www.cpsc.gov/Recalls/27004');
+});
+test('both recall searches find them too, say how the recall writes it, and keep hazards exact', async () => {
+  const find = async (match, more = {}) => (await good('search_consumer_product_recalls', { match, days: 365, ...more })).results.map((r) => [r.recall_number, r.level, r.matched, r.written_as]);
+  assert.deepEqual(await find(['E Xample sweater']), [['27004', 'possible', ['E Xample sweater'], ['E. Xample ... Sweaters']]]);
+  assert.deepEqual(await find(['E Xample sweater', 'knit', 'bedrails']), [['27004', 'exact', ['knit', 'E Xample sweater'], ['E. Xample ... Sweaters']], ['27005', 'possible', ['bedrails'], ['Bed Rails']]]);
+  assert.deepEqual(await find(['burn']), [['27004', 'exact', ['burn'], []]]);
+  assert.deepEqual(await find(['Quillmark']), [['27004', 'possible', ['Quillmark'], []]]); // the importer
+  assert.deepEqual(await find(['bedrails', 'Bedrails', 'n/a']), [['27005', 'possible', ['bedrails'], ['Bed Rails']]]);
+  assert.deepEqual(await find(['E  Xample   sweater']), [['27004', 'possible', ['E  Xample   sweater'], ['E. Xample ... Sweaters']]]);
+  assert.deepEqual(await find(['sweater by E Xample']), [['27004', 'possible', ['sweater by E Xample'], ['Sweaters ... E. Xample']]]);
+  assert.deepEqual(await find(['n/a']), []);
+  const [food] = (await good('search_fda_recalls', { match: ['Example Foods bar'] })).results;
+  assert.deepEqual([food.recall_number, food.level, food.written_as], ['F-0002-2099', 'possible', ['Example Foods ... bar']]);
+  assert.deepEqual((await good('search_fda_recalls', { match: ['milk'] })).results.map((r) => [r.level, r.written_as]), [['exact', []], ['possible', []]]);
+  assert.equal((await good('search_fda_recalls', { product: 'drug', match: ['examplomycin'] })).results[0].level, 'possible');
+});
+test('a company with its legal form finds its recalls, in one item and in both searches', async () => {
+  const d = await good('check_products', { items: ['Quillmark Trading Inc', 'Quillmark Trading LLC', 'Quillmark Inc', 'space heater'] });
+  assert.deepEqual(d.results.map((r) => [r.status, r.recalls_found, r.recalls[0]?.recall_number, r.recalls[0]?.matched_text]), [['possible_match', 1, '27004', 'Quillmark Trading, Inc.'], ['possible_match', 1, '27004', 'Quillmark Trading, Inc.'], ['no_match', 0, undefined, undefined], ['match', 1, '27001', 'Space Heaters']]);
+  // The same name with another legal form can be somebody else. The same form needs no such note.
+  assert.match(d.note, /"Quillmark Trading LLC" and "Quillmark Trading, Inc\." can be different companies/); assert.doesNotMatch(d.note, /"Quillmark Trading Inc" and/);
+  const s = await good('search_consumer_product_recalls', { match: ['Quillmark Trading LLC', 'knit'], days: 365 });
+  assert.deepEqual(s.results.map((r) => [r.recall_number, r.level, r.matched, r.written_as]), [['27004', 'exact', ['knit', 'Quillmark Trading LLC'], ['Quillmark Trading, Inc.']]]);
+  assert.match(s.note, /can be different companies/); assert.doesNotMatch((await good('search_consumer_product_recalls', { match: ['Quillmark Trading Inc'], days: 365 })).note, /different companies/);
+});
+test('an item that is found as a name and as a company counts once, with the stronger level', async () => {
+  const day = (i) => isoDate(new Date(Date.now() - i * 864e5).toISOString()).replaceAll('-', '');
+  const rows = [{ recall_number: 'F-1', report_date: day(1), product_description: 'Tea', recalling_firm: 'Oakmere Foods, Inc.' }, { recall_number: 'F-2', report_date: day(9), product_description: 'Oakmere Foods Inc tea', recalling_firm: 'Oakmere Foods, Inc.' },
+    { recall_number: 'F-3', report_date: day(20), product_description: 'Cake', recalling_firm: 'Fernway', reason_for_recall: 'Contains tea of Oakmere Foods Inc' }];
+  use({ fetchImpl: async () => new Response(JSON.stringify({ meta: { results: { total: rows.length } }, results: rows })) });
+  const [r] = (await good('check_products', { items: ['Oakmere Foods Inc'], sources: ['food'] })).results;
+  assert.deepEqual([r.status, r.recalls_found, r.recalls.map((x) => [x.recall_number, x.level])], ['match', 3, [['F-2', 'exact'], ['F-1', 'possible'], ['F-3', 'possible']]]);
+  assert.deepEqual((await good('search_fda_recalls', { match: ['Oakmere Foods Inc'] })).results.map((x) => [x.recall_number, x.level, x.written_as]), [['F-1', 'possible', ['Oakmere Foods, Inc.']], ['F-2', 'exact', []], ['F-3', 'exact', []]]);
+});
+test('a long name that ends in a legal form is still "not checked" when nothing is found', async () => {
+  const d = await good('check_products', { items: ['Example Portable Electric Space Heater White Inc'], sources: ['consumer'] });
+  assert.equal(d.results[0].status, 'not_checked'); assert.equal(d.not_checked.length, 1);
+});
+test('recalls without a number, or with "N/A", are separate recalls and no link is made up', async () => {
+  const day = (i) => isoDate(new Date(Date.now() - i * 864e5).toISOString()).replaceAll('-', '');
+  const rows = [['N/A', 'Adult Bed Rails', 'Alpha, Inc.'], ['N/A', 'Plain tea', 'Beta Foods, LLC'], ['', 'Black tea', 'Gamma'], ['F-1', 'Green tea', 'Delta'], ['N/A', 'Plain tea', 'Beta Foods, LLC']].map(([recall_number, product_description, recalling_firm], i) => ({ recall_number, product_description, recalling_firm, report_date: day(i === 4 ? 1 : i) }));
+  use({ fetchImpl: async () => new Response(JSON.stringify({ meta: { results: { total: rows.length } }, results: rows })) });
+  const tea = await good('search_fda_recalls', { match: ['tea'] });
+  assert.deepEqual([tea.total, tea.results.map((r) => [r.recall_number, r.firm])], [3, [[null, 'Beta Foods, LLC'], [null, 'Gamma'], ['F-1', 'Delta']]]); // the last row is the second one again
+  // Each word stays with its own record.
+  assert.deepEqual((await good('search_fda_recalls', { match: ['bedrails', 'Beta Foods LLC'] })).results.map((r) => [r.firm, r.matched, r.written_as]), [['Alpha, Inc.', ['bedrails'], ['Bed Rails']], ['Beta Foods, LLC', ['Beta Foods LLC'], ['Beta Foods, LLC']]]);
+  const [r] = (await good('check_products', { items: ['tea'], sources: ['food'] })).results;
+  assert.equal(r.recalls_found, 3); assert.deepEqual(r.recalls.map((x) => [x.recall_number, Boolean(x.url)]), [[null, false], [null, false], ['F-1', true]]);
+});
+test('a barcode is looked up in a device recall with a million serial numbers', async () => {
+  // One string of digits and spaces, as real device recalls have it. Before, the pattern for the digits ran out of memory.
+  const code_info = `${Array.from({ length: 1_000_000 }, (_, i) => 10_000_000 + i * 7).join(' ')} 081131328947`;
+  const rows = [{ recall_number: 'Z-1', report_date: isoDate(new Date().toISOString()).replaceAll('-', ''), product_description: 'Infusion pump', recalling_firm: 'Example', code_info }];
+  use({ fetchImpl: async () => new Response(JSON.stringify({ meta: { results: { total: 1 } }, results: rows })) });
+  const d = await good('check_products', { items: ['infusion pump', '081131328947', '036000291452'], sources: ['device'] });
+  assert.deepEqual(d.results.map((r) => r.status), ['match', 'match', 'no_match']);
+  assert.equal((await good('search_fda_recalls', { product: 'device', match: ['081131328947'] })).total, 1);
+});
+test('a record that CPSC sent with the title of another recall is marked', async () => {
+  const [r] = (await good('search_consumer_product_recalls', { match: ['plush rabbits', 'pool'], days: 365 })).results;
+  assert.equal(r.recall_number, '27006'); assert.match(r.title_note, /title of another recall/);
+  assert.equal((await good('check_products', { items: ['plush rabbit'] })).results[0].status, 'possible_match');
+  assert.equal((await good('search_consumer_product_recalls', {})).results[0].title_note, null);
+});
+test('a list that is not complete is a fault, not an answer', async () => {
+  mock.state.missing = 3;
+  assert.match((await good('check_products', { items: ['garden hose'], sources: ['consumer', 'food'] })).not_checked[0], /^FDA food: openFDA food sent 2 of 5 reports\.$/);
+  await bad('search_fda_recalls', {}, /sent 2 of 5 reports.*not a "no results" answer/);
+  mock.state.missing = 0; resetNet(); use();
+  mock.state.empty.add('api.fda.gov').add('www.saferproducts.gov');
+  await bad('search_fda_recalls', {}, /empty list, which cannot be right for 90 days/); await bad('search_consumer_product_recalls', {}, /empty list/);
+  assert.equal((await good('search_fda_recalls', { days: 30 })).total, 0); assert.equal((await good('search_consumer_product_recalls', { days: 30 })).total, 0);
+});
+test('every recall counts once, all are counted, the newest come first', async () => {
+  const day = (i) => isoDate(new Date(Date.now() - i * 864e5).toISOString());
+  const rows = [3, 1, 7, 5, 2, 4, 6].map((i) => ({ recall_number: `F-${i}`, report_date: day(i).replaceAll('-', ''), product_description: `${'tuvwxyz'[i - 1]} Bed Rails` }));
+  use({ fetchImpl: async () => new Response(JSON.stringify({ meta: { results: { total: 9 } }, results: [...rows, rows[0], rows[1]] })) });
+  const [r] = (await good('check_products', { items: ['bedrails'], sources: ['food'] })).results;
+  assert.deepEqual([r.recalls_found, r.recalls.map((x) => x.recall_number)], [7, ['F-1', 'F-2', 'F-3', 'F-4', 'F-5']]);
+  const d = await good('search_fda_recalls', { match: ['bedrails'], limit: 3 });
+  assert.deepEqual([d.total, d.results.map((x) => x.recall_number)], [7, ['F-1', 'F-2', 'F-3']]);
+});
+test('more than 1,000 FDA reports are read page by page', async () => {
+  const one = (i) => ({ recall_number: `F-${i}`, report_date: '20990101', product_description: i === 2100 ? 'Garden hose tea' : 'Tea' });
+  const all = Array.from({ length: 2101 }, (_, i) => one(i)); const skips = [];
+  use({ fetchImpl: async (u) => { const skip = Number(new URL(u).searchParams.get('skip')); skips.push(skip); return new Response(JSON.stringify({ meta: { results: { total: all.length } }, results: all.slice(skip, skip + 1000) })); } });
+  assert.deepEqual((await good('search_fda_recalls', { match: ['garden hose'] })).results.map((r) => r.recall_number), ['F-2100']);
+  assert.deepEqual(skips, [0, 1000, 2000]);
+});
+test('check_products: a source that fails turns "no match" into "not checked"', async () => {
+  mock.state.down.add('api.fda.gov');
+  const d = await good('check_products', { items: ['space heater', 'garden hose'] });
+  assert.deepEqual(d.results.map((r) => r.status), ['match', 'not_checked']);
+  assert.equal(d.not_checked.length, 2); assert.match(d.not_checked[0], /^FDA food: openFDA food answered with error 500/);
+  mock.state.down.add('www.saferproducts.gov');
+  await bad('check_products', { items: ['garden hose'], days: 30 }, /Nothing was checked. CPSC answered with error 500\..*not a "no results" answer/);
+});
+test('check_products reads each source once for the whole list, and not again for the next list', async () => {
+  await good('check_products', { items: ['a1', 'b2', 'c3', 'd4', 'e5', 'f6', 'g7', 'h8', 'i9', 'j10'] });
+  assert.equal(mock.seen.length, 5); // CPSC in three parts of up to 180 days
+  await good('check_products', { items: ['space heater'] });
+  assert.equal(mock.seen.length, 5);
+  const parts = mock.seen.filter((r) => r.host === 'www.saferproducts.gov').map((r) => [r.params.get('RecallDateStart'), r.params.get('RecallDateEnd')]).sort();
+  const next = (d) => isoDate(new Date(Date.parse(d) + 864e5).toISOString());
+  assert.deepEqual(parts.slice(1).map((p) => p[0]), parts.slice(0, -1).map((p) => next(p[1]))); // no day is left out or asked twice
+  assert.equal(Date.parse(parts.at(-1)[1]) - Date.parse(parts[0][0]), 365 * 864e5);
+});
+test('check_products: spellings that the matching treats as one are one item, none is lost', async () => {
+  const d = await good('check_products', { items: ['Space Heater', 'space heater', 'Spáce heater'], sources: ['consumer'] });
+  assert.deepEqual(d.results.map((r) => [r.item, r.status]), [['Space Heater', 'match']]);
+});
+test('check_products tells the user when a name is too long to match', async () => {
+  const long = await good('check_products', { items: ['Example Portable Electric Space Heater 1500W White'], sources: ['consumer'] });
+  assert.equal(long.results[0].status, 'not_checked'); assert.match(long.not_checked[0], /^"Example Portable.*Ask again with the brand and the product only\.$/);
+  const five = await good('check_products', { items: ['Example Portable Electric Room Fan'], sources: ['consumer'] });
+  assert.equal(five.results[0].status, 'no_match'); assert.match(five.note, /Try 1 to 3 words for "Example Portable/);
+  assert.doesNotMatch((await good('check_products', { items: ['garden hose', 'E. Xample Recalls Girls Knit'], sources: ['consumer'] })).note, /Try 1 to 3 words/);
+});
+test('check_products says which items are not product names, and checks the others', async () => {
+  const d = await good('check_products', { items: ['n/a', '난방기', 'space heater', 'n/a'], sources: ['consumer'] });
+  assert.deepEqual(d.results.map((r) => [r.item, r.status]), [['n/a', 'not_checked'], ['난방기', 'not_checked'], ['space heater', 'match']]);
+  assert.match(d.not_checked[0], /^"n\/a": not a product name/); assert.match(d.not_checked[1], /Ask again with the English name/); assert.equal(d.not_checked.length, 2);
+  mock.seen.length = 0; resetNet(); use(); await bad('check_products', { items: ['unknown', '-'] }, /None of the items is a product name/); assert.equal(mock.seen.length, 0);
+});
+test('check_products leaves out decades-old recalls that CPSC only published again', async () => {
+  assert.equal((await good('check_products', { items: ['old toy'], sources: ['consumer'] })).results[0].status, 'no_match');
+});
+test('check_products without FDA does not credit the FDA', async () => {
+  const d = await good('check_products', { items: ['toy'], sources: ['consumer'] });
+  assert.doesNotMatch(d.source + d.note, /FDA/);
 });
 
-test('bad arguments come back as tool errors the model can read', async () => {
-  const bad = [
-    ['search_fda_recalls', { product: 'cosmetics' }, /product must be one of/],
-    ['search_fda_recalls', { days: 0 }, /days must be a whole number/],
-    ['search_fda_recalls', { keyword: 'x' }, /unknown field "keyword"/],
-    ['check_vehicle_recalls', {}, /needs "vehicles"/],
-    ['check_vehicle_recalls', { vehicles: [] }, /too few/],
-    ['check_vehicle_recalls', { vehicles: [{ make: 'honda', model: 'accord' }] }, /needs "year"/],
-  ];
-  const r = await talk(...bad.map(([name, args], i) => call(i, name, args)));
-  bad.forEach(([, , pattern], i) => {
-    assert.equal(r.get(i).result.isError, true);
-    assert.match(r.get(i).result.content[0].text, pattern);
-  });
+test('consumer recalls: "announced" leaves out old recalls that were published again', async () => {
+  const a = await good('search_consumer_product_recalls', {});
+  assert.deepEqual(a.results.map((r) => r.recall_number), ['27001', '27002']);
+  assert.deepEqual([a.results[0].announced, a.results[0].hazards], [isoDate(new Date(Date.now() - 5 * 864e5).toISOString()), ['Fire']]);
+  const u = await good('search_consumer_product_recalls', { by: 'updated', match: ['toy'] });
+  assert.deepEqual(u.results.map((r) => [r.recall_number, r.announced]), [['99097', '1999-04-15']]);
+});
+test('FDA recalls: rows, dates, shortened text, credit and limits, with and without rows', async () => {
+  const d = await good('search_fda_recalls', { match: ['peanut'] });
+  assert.equal(d.total, 1); assert.match(d.results[0].report_date, /^\d{4}-\d\d-\d\d$/); assert.equal(d.results[0].product.length, 603);
+  for (const r of [d, await good('search_fda_recalls', { product: 'device', days: 30 })]) {
+    assert.equal(r.source, 'Data provided by the U.S. Food and Drug Administration (https://open.fda.gov)');
+    assert.match(r.note, /Not for emergency or public alerts, and not for tracking whether a recall has ended.*not an FDA endorsement/);
+  }
+  assert.equal(mock.seen[0].raw.includes('+TO+'), true);
+});
+test('FDA: only NOT_FOUND is an empty result, any other 404 is a fault', async () => {
+  assert.equal((await good('search_fda_recalls', { product: 'device', days: 30 })).total, 0);
+  resetNet(); use({ fetchImpl: async () => new Response('<html>gone</html>', { status: 404 }) });
+  await bad('search_fda_recalls', { product: 'device' }, /openFDA device answered with error 502.*not a "no results" answer/);
+});
+test('the openFDA key goes only to openFDA and is never shown', async () => {
+  use({ fdaKey: 'SECRET1' });
+  await good('check_products', { items: ['peanut'], sources: ['consumer', 'food'] });
+  for (const r of mock.seen) assert.equal(r.params.get('api_key'), r.host === 'api.fda.gov' ? 'SECRET1' : null);
+  mock.state.down.add('api.fda.gov');
+  assert.doesNotMatch(await bad('search_fda_recalls', { days: 7 }), /SECRET1/);
+});
+test('vehicles: newest first, ISO dates, unknown model is "not checked"', async () => {
+  const d = await good('check_vehicle_recalls', { vehicles: [{ make: 'honda', model: 'accord', year: 2020 }, { make: 'honda', model: 'accord sport', year: 2020 }, { make: 'honda', model: 'none', year: 2020 }] });
+  assert.deepEqual(d.results.map((r) => r.campaign), ['accord2', 'accord1']); assert.match(d.results[0].report_date, /^\d{4}-\d\d-\d\d$/);
+  assert.deepEqual([d.results[0].park_it, d.results[0].park_outside], [false, true]);
+  assert.equal(d.not_checked.length, 1); assert.match(d.not_checked[0], /^2020 honda accord sport: NHTSA does not know/);
+  await bad('check_vehicle_recalls', { vehicles: [{ make: 'honda', model: 'accord sport', year: 2020 }] }, /Nothing was checked.*does not mean there is no recall/);
+});
+test('NHTSA gets at most one request per half second, other sources do not wait', async () => {
+  let clock = 1000; const waits = [];
+  use({ now: () => clock, sleep: async (ms) => { waits.push(ms); clock += ms; } });
+  await good('check_vehicle_recalls', { vehicles: ['a', 'b', 'c'].map((model) => ({ make: 'honda', model, year: 2020 })) });
+  assert.deepEqual(waits, [500, 500]);
+  await good('search_consumer_product_recalls', {}); assert.equal(waits.length, 2);
+});
+test('answers are kept for 15 minutes, faults are not kept', async () => {
+  let clock = 0; use({ now: () => clock });
+  mock.state.down.add('www.saferproducts.gov'); await bad('search_consumer_product_recalls', {}); mock.state.down.clear();
+  await good('search_consumer_product_recalls', {}); await good('search_consumer_product_recalls', { match: ['toy'] });
+  assert.equal(mock.seen.length, 2);
+  clock += 15 * 60_000; await good('search_consumer_product_recalls', {}); assert.equal(mock.seen.length, 3);
+});
+test('Federal Register: type names work, any one term is enough, unknown type stops', async () => {
+  const d = await good('search_federal_register', { terms: ['tariff', 'steel import'], types: ['Rule', 'PRORULE'], limit: 3 });
+  assert.equal(d.total, 12); assert.deepEqual(d.results[0].agencies, ['TEST AGENCY', 'Test Agency']);
+  const { params } = mock.seen[0];
+  assert.deepEqual(params.getAll('conditions[type][]'), ['RULE', 'PRORULE']); assert.equal(params.get('conditions[term]'), 'tariff | "steel import"'); assert.equal(params.get('per_page'), '3');
+  assert.equal((await good('search_federal_register', { terms: ['nomatch'] })).returned, 0);
+  await bad('search_federal_register', { types: ['Rule', 'Law'] }, /Not a document type: "Law".*Nothing was searched/); assert.equal(mock.seen.length, 2);
+});
+test('contracts: new awards only, abbreviations, Defense delay, short words', async () => {
+  const d = await good('search_federal_contracts', { terms: ['cyber'], agency: 'DOE', min_amount: 100000 });
+  const { filters } = mock.seen[0].body;
+  assert.equal(filters.time_period[0].date_type, 'new_awards_only'); assert.deepEqual(filters.agencies, [{ type: 'awarding', tier: 'toptier', name: 'Department of Energy' }]); assert.deepEqual(filters.award_amounts, [{ lower_bound: 100000 }]);
+  assert.equal(d.results.length, 2); assert.equal(d.results[0].amount_usd, 250000.5); assert.equal(d.results[0].url, 'https://www.usaspending.gov/award/CONT_AWD_1');
+  assert.match(d.note, /read as "Department of Energy"/);
+  assert.match((await good('search_federal_contracts', { agency: 'Department of Defense' })).note, /about 90 days after they are signed/);
+  await bad('search_federal_contracts', { terms: ['AI'] }, /at least 3 characters/);
+  await bad('search_federal_contracts', {}, /at least one of/);
+});
+test('faults of a source are errors, never empty lists', async () => {
+  const calls = [['search_consumer_product_recalls', {}, 'www.saferproducts.gov'], ['search_fda_recalls', {}, 'api.fda.gov'], ['search_federal_register', {}, 'www.federalregister.gov'], ['search_federal_contracts', { terms: ['cyber'] }, 'api.usaspending.gov'], ['check_vehicle_recalls', { vehicles: [{ make: 'a', model: 'b', year: 2020 }] }, 'api.nhtsa.gov']];
+  for (const kind of ['down', 'html']) for (const [name, args, host] of calls) {
+    mock.state[kind].add(host);
+    if (host === 'api.usaspending.gov') { // the published tool waits between its three tries
+      const real = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => real(f, Math.min(ms, 1), ...a);
+      try { await bad(name, args, /not a "no results" answer/); } finally { globalThis.setTimeout = real; }
+    } else await bad(name, args, /not a "no results" answer|does not mean there is no recall/);
+    mock.state[kind].clear();
+  }
+  use({ fetchImpl: async () => { throw new TypeError('fetch failed'); } });
+  await bad('search_consumer_product_recalls', {}, /Could not reach CPSC/);
+  use({ fetchImpl: async () => { throw new DOMException('x', 'TimeoutError'); } });
+  await bad('search_consumer_product_recalls', {}, /CPSC did not answer in time/);
+});
+test('a connection that breaks is tried once more, a time limit is not', async () => {
+  let n = 0; const flaky = (times, error) => use({ fetchImpl: async (...a) => { n += 1; if (n <= times) throw error; return fetch(...a); } });
+  flaky(1, new TypeError('fetch failed')); assert.equal((await good('search_consumer_product_recalls', {})).total, 2); assert.equal(n, 2);
+  n = 0; resetNet(); flaky(2, new TypeError('fetch failed')); await bad('search_consumer_product_recalls', {}, /Could not reach CPSC/); assert.equal(n, 2);
+  n = 0; resetNet(); flaky(1, new DOMException('x', 'TimeoutError')); await bad('search_consumer_product_recalls', {}, /did not answer in time/); assert.equal(n, 1);
+});
+test('bad arguments are refused before any request goes out', async () => {
+  const v = { make: 'a', model: 'b', year: 2020 };
+  for (const [t, a] of [['check_products', {}], ['check_products', { items: [] }], ['check_products', { items: Array(11).fill('x') }], ['check_products', { items: ['  '] }], ['check_products', { items: 'x' }], ['check_products', { items: [5] }], ['check_products', { items: ['x'], sources: ['toy'] }], ['check_products', { items: ['x'], days: 366 }],
+    ['search_fda_recalls', { product: 'toy' }], ['search_fda_recalls', { limit: 0 }], ['search_fda_recalls', { limit: 51 }], ['search_fda_recalls', { x: 1 }], ['search_fda_recalls', { match: ['a'.repeat(201)] }], ['search_fda_recalls', { days: '7' }], ['search_fda_recalls', []],
+    ['check_vehicle_recalls', {}], ['check_vehicle_recalls', { vehicles: [{ make: 'a', model: 'b' }] }], ['check_vehicle_recalls', { vehicles: [{ ...v, year: '2020' }] }], ['check_vehicle_recalls', { vehicles: Array(6).fill(v) }], ['check_vehicle_recalls', { vehicles: [{ ...v, vin: 'x' }] }], ['search_federal_contracts', { terms: ['cyber'], min_amount: -1 }]]) await bad(t, a);
+  assert.equal(mock.seen.length, 0);
+});
+test('protocol errors', async () => {
+  assert.equal((await rpc('tools/call', { name: 'nope' })).error.code, -32602);
+  assert.equal((await rpc('nope')).error.code, -32601);
+  assert.equal((await handleMessage([])).error.code, -32600);
+  assert.equal(await handleMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }), null);
+});
+test('dates', () => {
+  assert.deepEqual(['20261216', '26/03/2021', '2026-12-16T00:00:00', '03/26/2021', ''].map(isoDate), ['2026-12-16', '2021-03-26', '2026-12-16', '03/26/2021', null]);
+});
+test('HTTP endpoint rules', async () => {
+  const send = (init) => handleRequest(new Request('https://example.test/mcp', init));
+  const post = (body, h = {}) => send({ method: 'POST', headers: { 'content-type': 'application/json', ...h }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+  for (const [r, status] of [[send({ method: 'GET' }), 405], [send({ method: 'OPTIONS' }), 204], [send({ method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' }), 415], [post('{bad'), 400], [post([]), 400], [post('x'.repeat(70000)), 413], [post({ jsonrpc: '2.0', id: 1, method: 'ping' }, { 'mcp-protocol-version': '1999-01-01' }), 400], [post({ jsonrpc: '2.0', method: 'notifications/initialized' }), 202]]) assert.equal((await r).status, status);
+  const r = await (await post({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'check_products', arguments: { items: ['space heater'] } } })).json();
+  assert.equal(r.id, 7); assert.equal(r.result.structuredContent.results[0].status, 'match');
+});
+const start = (env) => spawn(process.execPath, [new URL('../mcp/server.mjs', import.meta.url).pathname], { env: { ...process.env, PORT: '', MCP_TEST_UPSTREAM: mock.url, ...env } });
+test('stdio process answers and survives bad input', async () => {
+  const p = start({}); let out = ''; p.stdout.on('data', (d) => { out += d; });
+  p.stdin.write('not json\n\n'); p.stdin.end(`${JSON.stringify({ jsonrpc: '2.0', id: 'a', method: 'tools/call', params: { name: 'search_federal_register', arguments: {} } })}\n`);
+  await new Promise((r) => p.on('close', r));
+  const lines = out.trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(lines[0].error.code, -32700); assert.equal(lines[1].id, 'a'); assert.equal(lines[1].result.isError, false);
+});
+test('with PORT the same file is an HTTP server, and it stops when asked', async () => {
+  const p = start({ PORT: '18231' });
+  await new Promise((r) => p.stderr.once('data', r));
+  const base = 'http://127.0.0.1:18231';
+  assert.equal(await (await globalThis.fetch(`${base}/health`)).text(), 'ok'); assert.equal((await globalThis.fetch(`${base}/x`)).status, 404); assert.equal((await globalThis.fetch(`${base}/mcp`)).status, 405);
+  const post = (body) => globalThis.fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json', connection: 'close' }, body });
+  assert.equal((await (await post(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }))).json()).result.tools.length, 6);
+  assert.equal((await post('x'.repeat(200_000))).status, 413);
+  p.kill('SIGTERM'); assert.equal(await new Promise((r) => p.on('close', r)), 0);
+});
+test('names, versions, limits and tool lists agree across files', () => {
+  const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const s = JSON.parse(read('server.json')); const guide = read('mcp/README.md');
+  assert.equal(s.version, SERVER.version);
+  assert.ok(s.description.length <= 100 && s.title.length <= 100); assert.ok(read('Dockerfile').includes('COPY mcp ./mcp'));
+  for (const t of TOOLS) for (const f of ['README.md', 'mcp/README.md']) assert.ok(read(f).includes(`\`${t.name}\``), `${t.name} in ${f}`);
+  for (const part of ['Data provided by the U.S. Food and Drug Administration (https://open.fda.gov).', 'Not for emergency alerts', 'to track the lifecycle of a recall', 'not legal notice', 'not affiliated with, approved by or endorsed by']) assert.ok(guide.includes(part), part);
+  assert.match(INSTRUCTIONS, /Not for emergency alerts/);
+});
+
+// Inputs of version 0.1. People have these tools configured, so the names must keep working.
+const V01 = {
+  search_federal_register: { terms: ['tariff'], types: ['RULE', 'PRORULE', 'NOTICE', 'PRESDOCU'], days: 30, limit: 50 },
+  search_fda_recalls: { product: 'device', match: ['pump'], days: 365, limit: 50 },
+  search_consumer_product_recalls: { match: ['heater'], days: 365, limit: 50 },
+  check_vehicle_recalls: { vehicles: [{ make: 'honda', model: 'accord', year: 2020 }], limit: 50 },
+  search_federal_contracts: { terms: ['cyber'], min_amount: 0, agency: 'Department of Defense', days: 30, limit: 50 },
+};
+test('calls written for version 0.1 are still accepted', async () => { for (const [name, args] of Object.entries(V01)) await good(name, args); });
+test('the changes from 0.1 listed in mcp/README.md are real', async () => {
+  const cars = (n) => ({ vehicles: Array.from({ length: n }, () => ({ make: 'honda', model: 'accord', year: 2020 })) });
+  await good('check_vehicle_recalls', cars(5)); await bad('check_vehicle_recalls', cars(6));
+  await bad('search_federal_contracts', { min_amount: 1 }, /at least one of terms, agency, funding_agency or recipient/);
+  await bad('search_fda_recalls', { match: [] }); await bad('search_fda_recalls', { match: Array(11).fill('milk') });
+  const [fda, cpsc] = ['search_fda_recalls', 'search_consumer_product_recalls'].map((n) => TOOLS.find((t) => t.name === n).inputSchema.properties.days.default);
+  assert.deepEqual([fda, cpsc], [90, 90]);
+});
+
+// The questions that the README files suggest have to be answerable, and example-check has to know them all.
+const QUESTIONS = JSON.parse(readFileSync(new URL('../examples/questions.json', import.meta.url), 'utf8'));
+const doc = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+test('every example question is listed once and stands in the files it names', () => {
+  const inReadme = [...doc('README.md').split('## Tools')[1].split('\n## ')[0].matchAll(/^\| `\w+` \| (.+?) \|$/gm)].map((m) => ['README.md', m[1]]);
+  const inGuide = [...doc('mcp/README.md').split('Try asking:')[1].split('\n## ')[0].matchAll(/^- "(.+)"$/gm)].map((m) => ['mcp/README.md', m[1]]);
+  assert.equal(inReadme.length, TOOLS.length); assert.ok(inGuide.length >= 3);
+  for (const [file, text] of [...inReadme, ...inGuide]) assert.equal(QUESTIONS.filter((q) => q.in.includes(file) && text.startsWith(q.question)).length, 1, `${file}: ${text}`);
+  for (const q of QUESTIONS) { for (const file of q.in) assert.ok(doc(file).includes(q.question), `${file}: ${q.question}`); assert.ok(q.min >= 3, q.question); }
+});
+test('the arguments behind the example questions match the words and are accepted', async () => {
+  for (const q of QUESTIONS) {
+    const period = /last (\d+) days/.exec(q.question);
+    if (period) assert.equal(q.args.days, Number(period[1]), q.question);
+    if (/last year/.test(q.question)) assert.ok([undefined, 365].includes(q.args.days), q.question);
+    const money = /\$([\d,]+)/.exec(q.question);
+    assert.equal(q.args.min_amount, money ? Number(money[1].replaceAll(',', '')) : undefined, q.question);
+    await good(q.tool, q.args);
+  }
+});
+test('no example uses a word that is known to find next to nothing', () => {
+  // Recalls in 365 days, measured on 2026-12-28: space heater 1, e-bike 1.
+  for (const f of ['README.md', 'mcp/README.md', 'mcp/src/tools.mjs']) assert.doesNotMatch(doc(f), /"space heater"|e-bike batter/i, f);
 });

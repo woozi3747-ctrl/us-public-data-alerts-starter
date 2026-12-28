@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.woozi3747-ctrl/us-public-data-alerts-starter",
   "title": "US Public Data Alerts",
-  "description": "5 read-only MCP tools for Federal Register, FDA, CPSC, NHTSA and USAspending data. No API keys.",
-  "version": "0.1.0",
+  "description": "Check products for U.S. recalls. Search recalls, federal rules and contracts. No API key.",
+  "version": "0.3.0",
   "repository": {
     "url": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter",
     "source": "github"

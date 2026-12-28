@@ -1,0 +1,10 @@
+[
+  { "question": "Here are ten items from my shop. Have any been recalled in the last year?", "in": ["README.md", "mcp/README.md"], "tool": "check_products", "args": { "items": ["dresser", "peanut butter"] }, "min": 5 },
+  { "question": "Which rules and proposed rules mentioned tariffs in the last 30 days", "in": ["README.md", "mcp/README.md"], "tool": "search_federal_register", "args": { "terms": ["tariff"], "types": ["RULE", "PRORULE"], "days": 30 }, "min": 3 },
+  { "question": "Which foods were recalled over listeria in the last 90 days?", "in": ["README.md"], "tool": "search_fda_recalls", "args": { "product": "food", "match": ["listeria"], "days": 90 }, "min": 5 },
+  { "question": "Which dressers were recalled in the last year?", "in": ["README.md"], "tool": "search_consumer_product_recalls", "args": { "match": ["dresser"], "days": 365 }, "min": 5 },
+  { "question": "What recalls does a 2020 Honda Accord have?", "in": ["README.md"], "tool": "check_vehicle_recalls", "args": { "vehicles": [{ "make": "honda", "model": "accord", "year": 2020 }] }, "min": 3 },
+  { "question": "What recalls are there for a 2020 Honda Accord?", "in": ["mcp/README.md"], "tool": "check_vehicle_recalls", "args": { "vehicles": [{ "make": "honda", "model": "accord", "year": 2020 }] }, "min": 3 },
+  { "question": "Which cybersecurity contracts above $100,000 were signed in the last 30 days?", "in": ["README.md"], "tool": "search_federal_contracts", "args": { "terms": ["cybersecurity"], "min_amount": 100000, "days": 30 }, "min": 3 },
+  { "question": "Who won NASA contracts in the last 60 days?", "in": ["mcp/README.md"], "tool": "search_federal_contracts", "args": { "agency": "NASA", "days": 60 }, "min": 3 }
+]

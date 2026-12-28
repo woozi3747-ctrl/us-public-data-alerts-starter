@@ -17,7 +17,7 @@ You need Python 3.9 or newer, or Node 18.19 or newer. Download this repository, 
 
 ```bash
 python3 python/alerts.py federal-register --term tariff --term "export control" --type RULE
-python3 python/alerts.py fda --product food --match peanut
+python3 python/alerts.py fda --product food --match listeria --days 90
 python3 python/alerts.py cpsc --match battery --days 60
 python3 python/alerts.py nhtsa --vehicle "honda,accord,2020"
 python3 python/alerts.py usaspending --term cybersecurity --min-amount 100000
@@ -30,7 +30,7 @@ The Node script takes the same commands: `node node/alerts.mjs cpsc --match batt
 Add `--state seen.json`. The script remembers what it printed and skips it next time:
 
 ```bash
-python3 python/alerts.py cpsc --match charger --state seen.json
+python3 python/alerts.py cpsc --match battery --state seen.json
 ```
 
 To run this every day for free, copy [examples/daily-alert.yml](examples/daily-alert.yml)
@@ -52,7 +52,7 @@ something new appears.
 | `--format jsonl` | all | One JSON object per line instead of text |
 | `--state FILE` | all | Print only records not printed before |
 
-Matching is literal: `--match lamp` does not find "headlamp", and `--match "lithium battery"`
+Matching in the two scripts is literal: `--match lamp` does not find "headlamp", and `--match "lithium battery"`
 does not find "lithium-ion battery". Add such variants yourself.
 
 ## Output
@@ -71,8 +71,8 @@ does not know, and that is not the same as "no recalls".
 
 ## Use it from an AI assistant (MCP)
 
-[mcp/server.mjs](mcp/server.mjs) is a local MCP server with five read-only tools. It needs
-Node and nothing else. Add this to your client's MCP configuration
+[mcp/server.mjs](mcp/server.mjs) is a local MCP server with six read-only tools. It needs
+Node 20 or newer and nothing else. Add this to your client's MCP configuration
 ([mcp/local.json](mcp/local.json)) and set the real path:
 
 ```json
@@ -93,17 +93,19 @@ docker build -t us-public-data-alerts-mcp .
 docker run -i --rm us-public-data-alerts-mcp
 ```
 
-[server.json](server.json) holds the MCP Registry manifest for this server.
+[mcp/README.md](mcp/README.md) explains the inputs, the limits and what changed from version
+0.1. [server.json](server.json) holds the MCP Registry manifest for this server.
 
 ## Tools
 
 | Tool | Example question |
 |---|---|
-| `search_federal_register` | Which proposed rules mention tariffs this month? |
-| `search_fda_recalls` | Any device recalls for infusion pumps in the last 90 days? |
-| `search_consumer_product_recalls` | Were any e-bike batteries recalled recently? |
+| `check_products` | Here are ten items from my shop. Have any been recalled in the last year? |
+| `search_federal_register` | Which rules and proposed rules mentioned tariffs in the last 30 days? |
+| `search_fda_recalls` | Which foods were recalled over listeria in the last 90 days? |
+| `search_consumer_product_recalls` | Which dressers were recalled in the last year? |
 | `check_vehicle_recalls` | What recalls does a 2020 Honda Accord have? |
-| `search_federal_contracts` | New cybersecurity contracts above $1 million? |
+| `search_federal_contracts` | Which cybersecurity contracts above $100,000 were signed in the last 30 days? |
 
 ## Known problems in these APIs
 
@@ -118,8 +120,8 @@ sells hosted versions of these lookups as Apify Actors. They cost $1.50 to $3.00
 has the current price). This repository is free and does not need them.
 
 Consider them if you want scheduled runs, stored results, CSV or Excel export and webhooks
-without running anything yourself. The FDA and CPSC Actors also match UPCs and compound
-words such as "headlamp".
+without running anything yourself. Unlike the two scripts, the FDA and CPSC Actors also
+match UPCs and compound words such as "headlamp". The MCP server does this too.
 
 - [Federal Register](https://apify.com/signaldata-lab/federal-register-alert)
 - [FDA recalls](https://apify.com/signaldata-lab/fda-recall-alert)
@@ -134,7 +136,9 @@ More details and example tasks: https://signaldata-lab.pages.dev/
 ## Tests
 
 `npm test` runs both test suites offline with made-up data. `npm run live-check` calls the
-real APIs and compares the Python and Node results.
+real APIs and compares the Python and Node results. `npm run mcp-live-check` does the same for
+the MCP server. `npm run example-check` asks the example questions in this README and shows how
+many results each one gets today.
 
 ## Limits
 

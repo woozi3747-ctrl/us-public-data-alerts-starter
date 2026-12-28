@@ -1,6 +1,6 @@
 {
   "name": "us-public-data-alerts-starter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Zero-dependency Python and Node examples, plus a local MCP server, for five keyless U.S. government APIs.",
   "keywords": ["federal-register", "openfda", "cpsc", "nhtsa", "usaspending", "recalls", "government-data", "mcp", "mcp-server"],
@@ -12,6 +12,8 @@
   "scripts": {
     "test": "node --test tests/alerts.test.mjs tests/mcp.test.mjs && python3 -m unittest discover -s tests",
     "live-check": "node scripts/live-check.mjs",
+    "mcp-live-check": "node scripts/mcp-live-check.mjs",
+    "example-check": "node scripts/example-check.mjs",
     "mcp": "node mcp/server.mjs"
   }
 }
