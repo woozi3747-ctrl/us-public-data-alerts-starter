@@ -13,3 +13,5 @@ jobs:
         with:
           node-version: 22
       - run: npm run live-check
+      - run: npm run mcp-live-check
+        if: always()
