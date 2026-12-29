@@ -3,7 +3,6 @@ import { compileKeywords } from '../vendor/cpsc/match.js';
 import { normalize as cpscRow } from '../vendor/cpsc/main.js';
 import { normalize as fdaRow } from '../vendor/fda/main.js';
 import { check, formsOf, readInput } from '../vendor/products/main.js';
-import { companyOf } from '../vendor/products/company.js';
 import { SOURCES } from '../vendor/products/sources.js';
 import { run as vehicleRun } from '../vendor/vehicle/main.js';
 import { run as contractRun } from '../vendor/contracts/main.js';
@@ -43,7 +42,7 @@ const output = (itemProps) => ({
 });
 const WRITTEN_AS = { ...strings, description: 'How the recall writes it, when it does not have your words as you gave them: ["J. Crew ... Sweaters"] for "J Crew sweater", ["J. Crew Group, LLC"] for "J Crew Group LLC". Empty otherwise.' };
 const PRODUCT_LEVEL = { type: ['string', 'null'], enum: ['exact', 'possible', null], description: '"exact": the words are in the title, the product name or the product description, or the model or UPC is listed. "possible": a person should look. It is a related form ("carseat" for "car seat"), another spelling, a company, a brand and a product that stand apart in the recall, or a word outside those fields, such as "milk" in the reason "undeclared milk".' };
-const BRAND_FIRST = 'With a brand, put the brand first: "J Crew sweater". For all recalls of one company, give its name alone: "Giant Bicycle Inc".';
+const BRAND_FIRST = 'With a brand, put the brand first: "J Crew sweater". For all recalls of one company, give its name alone: "Giant Bicycle Inc". For one kind of product of a company, add it: "Giant Bicycle Inc bicycle".';
 const LEVEL = { type: ['string', 'null'], enum: ['exact', 'possible', null], description: '"exact": the word, phrase, model or code is in the record. "possible": a related form such as "carseat" for "car seat"; a person should look.' };
 
 export const TOOLS = [
@@ -166,23 +165,10 @@ const answer = (source, total, results, note, notChecked = []) => ({ source, tot
 const sameWord = (x) => x.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[\u2018\u2019\u02BC]/g, "'").replace(/\s+/g, ' ').toLowerCase();
 const asWritten = (x) => (!x.apart ? x.matchedText : x.apart.last ? `${x.apart.rest} ... ${x.apart.first}` : `${x.apart.first} ... ${x.apart.rest}`);
 const newestFirst = (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.recallNumber).localeCompare(String(a.recallNumber));
-// "Oakmere Foods Inc" can be a product name or a company. A name that ends in a legal form is looked up as both.
-const lookups = (id, name, upc) => [{ id, name, upc }, ...(name && companyOf(name)?.forms.length ? [{ id, brand: name }] : [])];
-// The answers of check() for lookups(), one per id. A recall that both ways find counts once, with the stronger level.
-function joined(results) {
-  const out = new Map();
-  for (const r of results) {
-    const all = out.get(r.id) ?? { status: r.status, recalls: new Map() };
-    for (const x of r.recalls) if (!all.recalls.has(x.raw) || x.match === 'match') all.recalls.set(x.raw, x);
-    out.set(r.id, all);
-  }
-  for (const all of out.values()) {
-    all.recalls = [...all.recalls.values()].sort((a, b) => (b.match === 'match') - (a.match === 'match') || newestFirst(a, b));
-    if (all.recalls.length) all.status = all.recalls[0].match;
-  }
-  return out;
-}
-const sameCompany = (recalls) => formsOf(recalls).map(([given, all]) => ` "${given}" and ${all.slice(0, 3).map((w) => `"${w}"`).join(', ')} can be different companies: the legal form is not the same.`).join('');
+// The answers of check(), one per id, exact matches first. The matching itself reads "Oakmere Foods Inc" as a product name and as
+// a company, with or without a product behind it. Up to 0.3.0 this file asked for the company in a second row.
+const byId = (results) => new Map(results.map((r) => [r.id, { status: r.status, recalls: [...r.recalls].sort((a, b) => (b.match === 'match') - (a.match === 'match') || newestFirst(a, b)) }]));
+const sameCompany = (recalls) => formsOf(recalls).map(([given, all]) => ` "${given}" and ${all.slice(0, 3).map((w) => `"${w}"`).join(', ')} can be different companies: the legal form or the country is not the same.`).join('');
 
 const CODE_WORD = /^(?:upc|ean|gtin|ndc)(?:\s*(?:code|no\.?|number|#))?\s*[:#]?\s*(?=\d)/i; // "UPC 0 81131 32894 7"
 
@@ -197,8 +183,8 @@ async function checkProducts({ items, sources, days: daysBack }) {
   const failed = settled.flatMap((s, i) => (s.status === 'rejected' ? [{ source: wanted[i], why: sentence(s.reason) }] : []));
   if (failed.length === wanted.length) throw new Error(`Nothing was checked. ${failed.map((f) => f.why).join(' ')} This is not a "no results" answer. Try again later.`);
   const lists = new Map(settled.flatMap((s, i) => (s.status === 'fulfilled' ? [[wanted[i], s.value]] : [])));
-  const job = readInput({ products: read.flatMap((p, i) => (p ? lookups(String(i), p.name, p.upc) : [])), sources: [...lists.keys()], daysBack, maxRecallsPerProduct: ALL });
-  const found = joined((await check(job, { read: async (source) => lists.get(source) })).results);
+  const job = readInput({ products: read.flatMap((p, i) => (p ? [{ id: String(i), name: p.name, upc: p.upc }] : [])), sources: [...lists.keys()], daysBack, maxRecallsPerProduct: ALL });
+  const found = byId((await check(job, { read: async (source) => lists.get(source) })).results);
   const label = Object.fromEntries(wanted.map((s) => [SOURCES[s], NAMES[s]]));
   const why = [];
   const results = list.map((item, i) => {
@@ -232,7 +218,7 @@ async function search(source, raws, match, toRow) {
   const usable = match.filter((name) => { try { return readInput({ products: [{ name }] }); } catch { return false; } });
   const added = [];
   if (usable.length) {
-    const { results } = await check(readInput({ products: usable.flatMap((name, i) => lookups(String(i), name)), sources: [source], maxRecallsPerProduct: ALL }), { read: async () => raws });
+    const { results } = await check(readInput({ products: usable.map((name, i) => ({ id: String(i), name })), sources: [source], maxRecallsPerProduct: ALL }), { read: async () => raws });
     const rowOf = new Map(raws.map((r, i) => [r, rows[i]])); // by record: some recalls have no number
     for (const { id, recalls } of results) {
       const word = compiled.find((c) => sameWord(c.keyword) === sameWord(usable[id]))?.keyword;

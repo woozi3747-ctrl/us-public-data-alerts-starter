@@ -34,7 +34,7 @@ test('the bundle is the same every time and holds only what the server needs', (
 test('server.json passes, and each kind of mistake is found', () => {
   assert.deepEqual(bad(server()), []);
   const edit = (f) => { const s = server(); f(s); return bad(s); };
-  assert.equal(edit((s) => { s.version = '0.3.1'; }).length, 1);
+  assert.equal(edit((s) => { s.version = '9.9.9'; }).length, 1);
   assert.equal(edit((s) => { s.packages[0].fileSha256 = '0'.repeat(64); }).length, 1);
   assert.equal(edit((s) => { s.packages[0].identifier = 'https://example.com/a.mcpb'; }).length, 2);
   assert.equal(edit((s) => { s.packages[0].registryBaseUrl = 'https://github.com'; }).length, 1);

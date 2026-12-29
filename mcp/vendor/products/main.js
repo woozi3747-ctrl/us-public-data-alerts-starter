@@ -9,8 +9,8 @@ import { foreignTitle } from '../cpsc/cpsc-record.js';
 import { companyName } from '../cpsc/names.js';
 import { normalize as normalizeFda } from '../fda/main.js';
 import { brandKey, modelLike, sameWriting, wantedKeys, writtenBrands } from './brand.js';
-import { companyIndex, sameCompany } from './company.js';
-import { cuts, firstWords, lastCuts, namesRest } from './apart.js';
+import { companyIndex, otherNames, sameCompany } from './company.js';
+import { cuts, firstWords, isProduct, lastCuts, namesRest } from './apart.js';
 import { candidates, fold } from './index-terms.js';
 import { readProducts } from './products.js';
 import { SOURCES, readSource } from './sources.js';
@@ -182,11 +182,14 @@ export async function check(job, options = {}) {
     const holders = new Map(); // key -> the numbers of the records that have it
     written.forEach((m, n) => { for (const k of m.keys()) holders.set(k, [...(holders.get(k) ?? []), n]); });
     const note = (given, w) => (w?.sure ? [{ given, recall: w.text }] : []);
-    const firms = companyIndex(source, raws, products.map((p) => p.company).filter(Boolean));
+    const firms = companyIndex(source, raws, products.flatMap((p) => [p.company ?? p.inName?.company, ...p.others, ...(p.two ? [p.two.first, ...p.two.cuts.map((t) => t.company)] : [])]).filter(Boolean));
+    // The second name of a company with two, in the brand column. Up to 0.2.8 only the first one was looked for.
+    const secondIn = (p, n) => { for (const x of p.others) { const c = sameCompany(firms, x, n); if (c) return { ...c, rule: 9 }; } return null; };
     // How this record writes the brand when it does not have it as given: other dots and spaces, or another legal form.
-    const brandIn = (p, n) => { const w = otherWriting(brandKeys.get(p), p.brand, n); if (w) return { ...w, sure: true }; const c = sameCompany(firms, p.company, n); return c && { ...c, company: true }; };
-    // What the answer says about it. byCompany: a version before 0.2.6 did not find this.
-    const about = (p, w, byRest = false) => ({ ...(w && !w.sure ? { otherForm: { given: p.brand, recall: w.text } } : {}), ...(w?.company || byRest ? { byCompany: true } : {}) });
+    const brandIn = (p, n) => { const w = otherWriting(brandKeys.get(p), p.brand, n); if (w) return { ...w, sure: true }; const c = sameCompany(firms, p.company, n) ?? secondIn(p, n); return c && { ...c, company: true }; };
+    // What the answer says about it. byCompany: a version before 0.2.6 did not find this. rule 7, 8 or 9: nor did one before 0.2.7, 0.2.8 or 0.2.9.
+    const about = (given, w, byRest = false, rule = 0) => ({ ...(w && !w.sure ? { otherForm: { given, recall: w.text } } : {}), ...(w?.company || byRest ? { byCompany: true } : {}), ...(w?.rule || rule ? { rule: Math.max(w?.rule ?? 0, rule) } : {}) });
+    const aboutRow = (p, w, byRest) => about(p.brand, w, byRest, !byRest ? 0 : p.company.v7 ? 8 : p.company.whole ? 7 : 0);
     const seen = new Set(); // "record product" pairs that the search terms found
     const withBrand = new Set(); // pairs in which the brand stands as the user wrote it
     for (const [n, some] of candidates(texts, compiled)) {
@@ -215,7 +218,7 @@ export async function check(job, options = {}) {
         seen.add(`${n} ${p.position}`);
         found.get(p).push({
           level: best.level,
-          recall: { match: best.level === STRONG ? 'match' : best.level === POSSIBLE ? 'possible_match' : 'other_brand', ...recall, matchedOn: [...new Set(rated.filter((x) => x.level === best.level).map((x) => x.kind))], matchedText: best.r.matchedText, foundIn: best.r.field, context: best.r.snippet, brandFound: p.brand ? brandFound : null, byAddedName: ADDED_FIELDS.test(best.r.field) || (asGiven && !inText), writtenAs: note(p.brand, other), ...(rated.every((x) => x.rest) ? { withoutBrand: p.rest } : {}), ...about(p, other, p.restByCompany && rated.every((x) => x.rest)) },
+          recall: { match: best.level === STRONG ? 'match' : best.level === POSSIBLE ? 'possible_match' : 'other_brand', ...recall, matchedOn: [...new Set(rated.filter((x) => x.level === best.level).map((x) => x.kind))], matchedText: best.r.matchedText, foundIn: best.r.field, context: best.r.snippet, brandFound: p.brand ? brandFound : null, byAddedName: ADDED_FIELDS.test(best.r.field) || (asGiven && !inText), writtenAs: note(p.brand, other), ...(rated.every((x) => x.rest) ? { withoutBrand: p.rest } : {}), ...aboutRow(p, other, p.restByCompany && rated.every((x) => x.rest)) },
         });
       }
     }
@@ -234,23 +237,12 @@ export async function check(job, options = {}) {
           if (given === p.rest && modelLike(p.rest) && !brandFound) continue;
           const level = p.brand && !brandFound ? OTHER_BRAND : POSSIBLE;
           const { recall } = toRecord(source, raws[n], []);
-          found.get(p).push({ level, recall: { match: level === POSSIBLE ? 'possible_match' : 'other_brand', ...recall, matchedOn: [byName ? 'name' : 'brand'], matchedText: w.text, foundIn: w.field, context: w.text, brandFound: p.brand ? brandFound : null, byAddedName: false, writtenAs: [...note(given, { ...w, sure: true }), ...note(p.brand, brand)], ...(byName && given === p.rest ? { withoutBrand: p.rest } : {}), ...about(p, brand, p.restByCompany && given === p.rest) } });
+          found.get(p).push({ level, recall: { match: level === POSSIBLE ? 'possible_match' : 'other_brand', ...recall, matchedOn: [byName ? 'name' : 'brand'], matchedText: w.text, foundIn: w.field, context: w.text, brandFound: p.brand ? brandFound : null, byAddedName: false, writtenAs: [...note(given, { ...w, sure: true }), ...note(p.brand, brand)], ...(byName && given === p.rest ? { withoutBrand: p.rest } : {}), ...aboutRow(p, brand, p.restByCompany && given === p.rest) } });
           seen.add(pair);
         }
       }
     }
-    // A row with only a company in it: "Oakmere Foods Inc." for "Oakmere Foods, Inc.".
-    for (const p of products) {
-      if (p.name || p.model || p.upc || !p.company) continue;
-      for (const n of firms.get(p.company.key)?.keys() ?? []) {
-        const pair = `${n} ${p.position}`;
-        if (seen.has(pair)) continue;
-        const w = { ...sameCompany(firms, p.company, n), company: true };
-        const { recall } = toRecord(source, raws[n], []);
-        found.get(p).push({ level: POSSIBLE, recall: { match: 'possible_match', ...recall, matchedOn: ['brand'], matchedText: w.text, foundIn: w.field, context: w.text, brandFound: true, byAddedName: false, writtenAs: note(p.brand, w), ...about(p, w) } });
-      }
-    }
-    // Last, the names whose two parts stand apart in one recall. With the brand behind, only where a brand stands for certain.
+    // The names whose two parts stand apart in one recall. With the brand behind, only where a brand stands for certain.
     const firsts = firstWords(source, raws, firstKeys);
     for (const [p, some] of twoParts) {
       for (const c of some) {
@@ -266,6 +258,54 @@ export async function check(job, options = {}) {
         }
       }
     }
+    // Last, a row with only a company in it, or a company in the one box: "Oakmere Foods Inc." for "Oakmere Foods, Inc.".
+    // With a product behind the company, the recall has to name that product as well.
+    for (const p of products) {
+      const alone = p.company && !p.name && !p.model && !p.upc;
+      const one = alone ? { company: p.company, first: p.brand, rest: '' } : p.inName;
+      if (!one) continue;
+      const asked = [one.company, ...(alone ? p.others : [])];
+      for (const n of new Set(asked.flatMap((c) => [...(firms.get(c.key)?.keys() ?? [])]))) {
+        const pair = `${n} ${p.position}`;
+        if (seen.has(pair)) continue;
+        const w = { ...(sameCompany(firms, one.company, n) ?? secondIn(p, n)), company: true };
+        const rest = one.rest ? namesRest(source, raws[n], ...readyRest(one.rest), one.rest) : null;
+        if (one.rest && !rest) continue;
+        seen.add(pair);
+        const { recall } = toRecord(source, raws[n], []);
+        const at = rest ? { matchedText: rest.text, foundIn: rest.field, context: `${w.text} ... ${rest.text}`, writtenAs: [], apart: { given: p.name, first: w.text, rest: rest.text } } : { matchedText: w.text, foundIn: w.field, context: w.text, writtenAs: note(one.first, w) };
+        found.get(p).push({ level: POSSIBLE, recall: { match: 'possible_match', ...recall, matchedOn: [alone ? 'brand' : 'name'], brandFound: alone ? true : null, byAddedName: false, ...at, ...about(one.first, w, false, alone ? 0 : one.company.v7 ? 8 : 7) } });
+      }
+    }
+    // "Oakmere Inc dba Fernway lamp" in the one box. A recall of Oakmere is left out only when it is certain that "lamp" is the
+    // product, and it has none: the recall itself gives "Fernway" as the other name, or the user wrote a legal form there.
+    for (const p of products) {
+      const a = p.two;
+      if (!a) continue;
+      const product = (n, t) => (isProduct(t.rest) ? namesRest(source, raws[n], ...readyRest(t.rest), t.rest) : null);
+      for (const n of new Set([a.first, ...a.cuts.map((t) => t.company)].flatMap((c) => [...(firms.get(c?.key)?.keys() ?? [])]))) {
+        const pair = `${n} ${p.position}`;
+        if (seen.has(pair)) continue;
+        let w = a.first && sameCompany(firms, a.first, n); let rest = null; let by = null;
+        if (w) {
+          const others = otherNames(source, raws[n], a.first);
+          const cut = a.sure ?? a.cuts.find((t) => others.has(t.company.key));
+          for (const t of cut ? [cut] : a.cuts) { rest = product(n, t); if (rest) { by = t; break; } }
+          if (cut && isProduct(cut.rest) && !rest) continue;
+          // Up to 0.2.8 the first name was found only with a legal form behind it.
+          w = { ...w, rule: a.first.forms.length ? Math.max(w.rule ?? 0, a.first.v7 ? 8 : 7) : 9 };
+        } else {
+          by = a.cuts.find((t) => !t.weak && (w = sameCompany(firms, t.company, n)));
+          if (!by) continue;
+          if (isProduct(by.rest)) { rest = product(n, by); if (!rest) continue; } else if (by.rest) continue;
+          w = { ...w, rule: 9 };
+        }
+        const { recall } = toRecord(source, raws[n], []);
+        const names = rest ? p.name.slice(0, p.name.lastIndexOf(by.rest)).replace(/[\s\-\u2010-\u2015|:;,/]+$/u, '') : p.name; // without the product
+        const at = rest ? { matchedText: rest.text, foundIn: rest.field, context: `${w.text} ... ${rest.text}`, writtenAs: [], apart: { given: p.name, first: w.text, rest: rest.text } } : { matchedText: w.text, foundIn: w.field, context: w.text, writtenAs: note(p.name, w) };
+        found.get(p).push({ level: POSSIBLE, recall: { match: 'possible_match', ...recall, matchedOn: ['name'], brandFound: null, byAddedName: false, ...at, ...about(names, { ...w, company: true }) } });
+      }
+    }
   });
 
   const from = iso(new Date(now - daysBack * 86_400_000).toISOString());
@@ -278,7 +318,7 @@ export async function check(job, options = {}) {
     if (p.notEnglish) warnings.push(`${NOT_ENGLISH}${nothingToSearch ? '' : ' The other fields were checked.'}`);
     if (p.empty) warnings.push('No usable name, model, UPC or brand is left in this row.');
     warnings.push(...writingsOf(hits.map((h) => h.recall)).map(([given, all]) => `"${given}" is also written ${all.slice(0, 3).map((w) => `"${w}"`).join(', ')} in the recalls. It was taken as the same name.`));
-    warnings.push(...formsOf(hits.map((h) => h.recall)).map(([given, all]) => `The recalls name ${all.slice(0, 3).map((w) => `"${w}"`).join(', ')}. The name is that of "${given}", the legal form is not. Check that it is the same company.`));
+    warnings.push(...formsOf(hits.map((h) => h.recall)).map(([given, all]) => `The recalls name ${all.slice(0, 3).map((w) => `"${w}"`).join(', ')}. The name is that of "${given}", the legal form or the country is not. Check that it is the same company.`));
     warnings.push(...partsOf(hits.map((h) => h.recall)).map(([given, all]) => `Some recalls do not have "${given}" as one name. They say ${all.slice(0, 3).map(([a, b]) => `"${a}" and "${b}"`).join(', or ')} apart from each other.`));
     let status;
     if (hits.length) status = hits[0].recall.match;

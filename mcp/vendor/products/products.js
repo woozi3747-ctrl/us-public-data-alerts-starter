@@ -1,6 +1,6 @@
 // Reads the product list: JSON (objects or plain strings) and a table pasted from a spreadsheet.
 import { besideBrand } from './brand.js';
-import { companyOf } from './company.js';
+import { alias, companyFirst, companyOf, otherCompanies } from './company.js';
 
 export const MAX_PRODUCTS = 2000;
 const MAX_TEXT = 200;
@@ -93,8 +93,12 @@ function readProduct(raw) {
     const { code: ok, problem } = readCode(code);
     if (ok) out.upc = ok; else warnings.push(problem);
   }
-  if (!out.name && !out.model && !out.upc && !out.brand) return id(out) ? { ...out, warnings, empty: true } : null;
+  if (!out.name && !out.model && !out.upc && !out.brand) return id(out) ? { ...out, others: [], warnings, empty: true } : null;
   out.company = out.brand ? companyOf(out.brand) : null;
+  out.others = out.brand ? otherCompanies(out.brand) : []; // "Fernway" of "Oakmere Inc. dba Fernway"
+  // One box for everything: the name can be that of a company, alone or with a product behind it, or two names of one company.
+  out.two = out.name && !out.brand ? alias(out.name) : null;
+  out.inName = out.name && !out.brand && !out.two ? companyFirst(out.name) : null;
   // "Oakmere kettle" next to the brand "Oakmere Inc." repeats the brand as well.
   const asWritten = out.name && out.brand ? besideBrand(out.name, out.brand) : null;
   const rest = asWritten ?? (out.name && out.company?.forms.length ? besideBrand(out.name, out.company.text) : null);

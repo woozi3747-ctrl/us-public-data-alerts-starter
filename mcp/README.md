@@ -29,18 +29,20 @@ In the two recall searches, `exact` means the word, phrase, model or code is in 
 - It is a related form, such as "carseat" for "car seat" or "buttermilk" for "milk".
 - The recall writes the name with other dots, spaces or hyphens: "bedrails" finds "Bed Rails", "JCrew" finds "J. Crew".
 - The brand and the product stand apart in the recall. "J Crew sweater" finds a recall that says "J. Crew" in one place and "Sweaters" in another.
-- It is the same company name. "J Crew Group LLC" finds "J. Crew Group, LLC". Another legal form, such as "Inc." for "LLC", is found too, and the note says that it can be a different company.
+- It is the same company name. "J Crew Group LLC" finds "J. Crew Group, LLC". Another legal form, such as "Inc." for "LLC", or another country behind it is found too, and the note says that it can be a different company.
+- It is a company and one of its products: "J Crew Group LLC sweater". Both have to be in the recall.
+- It is the other name of a company: "Goplus Corporation dba Costway" finds recalls that name only Costway.
 - The word is only in the name of the importer or in the drug label data that openFDA adds.
 
 `written_as` shows how the recall writes it. `check_products` shows this in `matched_text`. There, `exact` needs the words in the title, the product name or the product description, or a listed model or code. A cookie recall whose reason is "undeclared milk" is a `possible` match for "milk".
 
-**Put the brand first:** "J Crew sweater". "sweater J Crew" works in most cases, by a stricter rule. A company with its legal form is looked up by its whole name, so do not add the product: "Giant Bicycle Inc", not "Giant Bicycle Inc bicycle". A color, a size or another word between brand and product can still hide a recall. Typing errors are not corrected.
+**Put the brand first:** "J Crew sweater". "sweater J Crew" works in most cases, by a stricter rule. For a company, write its legal form: "Giant Bicycle Inc" gives all its recalls, "Giant Bicycle Inc bicycle" only those of its bicycles. A color, a size or another word between brand and product can still hide a recall. Typing errors are not corrected.
 
 Short names work best. "peanut butter" finds recalls that a full listing title misses, because the words have to appear in the same order. `check_products` lists names of more than 6 words under `not_checked`, unless the full name is in a recall. The lists are in English, so use English names. UPC codes match with or without spaces, hyphens and leading zeros. The FDA gives some recalls no number at first. Their `recall_number` is null.
 
 ## Run it
 
-**One file, no setup.** In a client that opens MCP bundles, such as Claude Desktop, download `us-public-data-alerts-0.3.0.mcpb` from the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.0) and open it. `node scripts/build-mcpb.mjs` builds the same file from this repository, byte for byte, and prints its SHA-256.
+**One file, no setup.** In a client that opens MCP bundles, such as Claude Desktop, download `us-public-data-alerts-0.3.1.mcpb` from the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.1) and open it. `node scripts/build-mcpb.mjs` builds the same file from this repository, byte for byte, and prints its SHA-256.
 
 **From this repository.** On your own computer (Node.js 20 or later, no dependencies):
 
@@ -85,6 +87,13 @@ docker run --rm -e PORT=8080 -p 8080:8080 us-public-data-alerts-mcp   # HTTP
 The server sends the search period, vehicle names, Federal Register terms and contract filters to the government API that answers them. Product names for `check_products` and the recall searches are compared on the server and are not sent on. The server writes no log of your searches. It keeps answers from the government APIs in memory for up to 15 minutes.
 
 Data provided by the U.S. Food and Drug Administration (https://open.fda.gov). Other sources: [CPSC](https://www.cpsc.gov/Recalls/CPSC-Recalls-Application-Program-Interface-API-Information), [NHTSA](https://www.nhtsa.gov/nhtsa-datasets-and-apis), [FederalRegister.gov](https://www.federalregister.gov) and [USAspending.gov](https://www.usaspending.gov). This is an independent tool. It is not affiliated with, approved by or endorsed by any of these agencies.
+
+## Changes in version 0.3.1
+
+- A company and a product in one item work: "Giant Bicycle Inc bicycle". Up to 0.3.0 this nearly always gave "no match".
+- Both names of a company work: "Goplus Corporation dba Costway", also as `d/b/a`, `d.b.a.` or "doing business as", and with a product behind them. With a product, recalls of its other products are left out.
+- A country behind the legal form no longer hides a company: "Glenmark Pharmaceuticals Inc USA".
+- The tools, their inputs and the shape of the answers are the same.
 
 ## Changes from version 0.1
 

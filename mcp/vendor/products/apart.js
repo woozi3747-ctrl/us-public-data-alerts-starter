@@ -67,7 +67,7 @@ const products = (source, r) => (source === 'consumer'
   : [['productDescription', head(r.product_description)]]);
 
 // -> [{ first, rest, key }], every way to cut the name in two
-const product = (rest) => (/\p{L}{3}/u.test(rest) || modelLike(rest)) && !/^(?:and|the|for|with)$/i.test(rest);
+export const isProduct = (rest) => (/\p{L}{3}/u.test(rest) || modelLike(rest)) && !/^(?:and|the|for|with)$/i.test(rest);
 const wordsOf = (name) => { const w = String(name ?? '').split(/\s+/).filter(Boolean); return w.length > MOST_WORDS ? [] : w; };
 const keyOf = (text) => nameParts(text).map((w) => w.key).join('');
 export function cuts(name) {
@@ -76,7 +76,7 @@ export function cuts(name) {
   for (let n = 1; n < words.length && n <= MOST_FIRST; n += 1) {
     const first = words.slice(0, n).join(' '); const rest = words.slice(n).join(' ');
     const key = keyOf(first);
-    if (key.length < 2 || !/\p{L}/u.test(key) || !product(rest)) continue;
+    if (key.length < 2 || !/\p{L}/u.test(key) || !isProduct(rest)) continue;
     out.push({ first, rest, key });
   }
   return out;
@@ -92,7 +92,7 @@ export function lastCuts(name) {
     const first = words.slice(-n).join(' ');
     const rest = words.slice(0, -n).join(' ').replace(/\s+(?:by|from)$/i, '').replace(/[\s,;:|/\-\u2010-\u2015]+$/u, '');
     const key = keyOf(first);
-    if (key.length < 3 || !/\p{L}/u.test(key) || !product(rest) || /^(?:by|from|and|or|for|with|of|in)\b/i.test(first) || nameParts(first).every((w) => EVERYDAY.has(w.key))) continue;
+    if (key.length < 3 || !/\p{L}/u.test(key) || !isProduct(rest) || /^(?:by|from|and|or|for|with|of|in)\b/i.test(first) || nameParts(first).every((w) => EVERYDAY.has(w.key))) continue;
     out.push({ first, rest, key, last: true });
   }
   return out;

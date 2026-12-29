@@ -87,6 +87,39 @@ test('an item that is found as a name and as a company counts once, with the str
   assert.deepEqual([r.status, r.recalls_found, r.recalls.map((x) => [x.recall_number, x.level])], ['match', 3, [['F-2', 'exact'], ['F-1', 'possible'], ['F-3', 'possible']]]);
   assert.deepEqual((await good('search_fda_recalls', { match: ['Oakmere Foods Inc'] })).results.map((x) => [x.recall_number, x.level, x.written_as]), [['F-1', 'possible', ['Oakmere Foods, Inc.']], ['F-2', 'exact', []], ['F-3', 'exact', []]]);
 });
+test('a company with a product behind it finds only that product, in one item and in both searches', async () => {
+  const d = await good('check_products', { items: ['Quillmark Trading Inc sweater', 'Quillmark Trading Inc lamp', 'Quillmark Trading, Inc. - sweaters'], sources: ['consumer'] });
+  assert.deepEqual(d.results.map((r) => [r.status, r.recalls_found, r.recalls[0]?.recall_number, r.recalls[0]?.matched_text]), [['possible_match', 1, '27004', 'Quillmark Trading, Inc. ... Sweaters'], ['no_match', 0, undefined, undefined], ['possible_match', 1, '27004', 'Quillmark Trading, Inc. ... Sweaters']]);
+  const s = await good('search_consumer_product_recalls', { match: ['Quillmark Trading Inc sweater'], days: 365 });
+  assert.deepEqual(s.results.map((r) => [r.recall_number, r.level, r.written_as]), [['27004', 'possible', ['Quillmark Trading, Inc. ... Sweaters']]]);
+});
+test('two names of one company: either one is enough, and a product behind them leaves out the others', async () => {
+  const day = (i) => isoDate(new Date(Date.now() - i * 864e5).toISOString()).replaceAll('-', '');
+  const row = (n, firm, text) => ({ recall_number: `F-${n}`, report_date: day(n), product_description: text, recalling_firm: firm, reason_for_recall: 'Test reason' });
+  const rows = [row(1, 'Oakmere Foods, Inc. dba Fernway', 'Oat bran'), row(2, 'Oakmere Foods, Inc., dba Fernway', 'Rye crackers'), row(3, 'Fernway', 'Oat bran, 1 lb'), row(4, 'Hillcrest Foods', 'Oat bran')];
+  use({ fetchImpl: async () => new Response(JSON.stringify({ meta: { results: { total: rows.length } }, results: rows })) });
+  const found = async (items) => (await good('check_products', { items, sources: ['food'] })).results.map((r) => r.recalls.map((x) => x.recall_number).join());
+  const own = 'F-1,F-2,F-3'; const bran = 'F-1,F-3';
+  assert.deepEqual(await found(['Oakmere Foods Inc dba Fernway', 'Oakmere Foods Inc d.b.a. Fernway', 'Oakmere Foods Inc doing business as Fernway', 'Somebody Else LLC dba Fernway']), [own, own, own, own]);
+  // Up to 0.3.0 a company with "dba" in front of a product gave every recall of that company.
+  assert.deepEqual(await found(['Oakmere Foods Inc dba Fernway oat bran', 'Oakmere Foods Inc d/b/a Fernway zebra']), [bran, '']);
+  assert.deepEqual((await good('search_fda_recalls', { match: ['Oakmere Foods Inc dba Fernway oat bran'] })).results.map((r) => r.recall_number), ['F-1', 'F-3']);
+});
+test('a country behind the legal form: the same one or none is the same company, another one is said', async () => {
+  const day = isoDate(new Date(Date.now() - 864e5).toISOString()).replaceAll('-', '');
+  use({ fetchImpl: async () => new Response(JSON.stringify({ meta: { results: { total: 1 } }, results: [{ recall_number: 'D-1', report_date: day, product_description: 'Tablets', recalling_firm: 'Oakmere Pharma Inc., USA', reason_for_recall: 'Test reason' }] })) });
+  const ask = async (item) => { const d = await good('check_products', { items: [item], sources: ['drug'] }); return [d.results[0].recalls_found, /the legal form or the country is not the same/.test(d.note)]; };
+  assert.deepEqual(await ask('Oakmere Pharma Inc USA'), [1, false]); assert.deepEqual(await ask('Oakmere Pharma Inc'), [1, false]); assert.deepEqual(await ask('Oakmere Pharma Inc India'), [1, true]);
+});
+test('one odd item never stops the answer for the others', async () => {
+  const odd = ['n/a', '-', 'Inc', 'dba', 'dba Fernway', 'Inc dba Inc', 'd.b.a.', '081131328947', '난방기', '., dba ,.', 'Co Ltd dba 7'];
+  for (const x of odd) for (const items of [[x, 'space heater'], ['space heater', x, 'Quillmark Trading Inc dba Zzqx sweater']]) {
+    const d = await good('check_products', { items });
+    assert.equal(d.results.find((r) => r.item === 'space heater').status, 'match', x); assert.equal(d.results.length, items.length);
+    if (items.length === 3) assert.equal(d.results[2].recalls[0]?.recall_number, '27004', x);
+  }
+  for (const x of odd) { await good('search_consumer_product_recalls', { match: [x, 'heater'] }); await good('search_fda_recalls', { match: [x, 'milk'] }); }
+});
 test('a long name that ends in a legal form is still "not checked" when nothing is found', async () => {
   const d = await good('check_products', { items: ['Example Portable Electric Space Heater White Inc'], sources: ['consumer'] });
   assert.equal(d.results[0].status, 'not_checked'); assert.equal(d.not_checked.length, 1);
@@ -318,6 +351,7 @@ test('names, versions, limits and tool lists agree across files', () => {
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const s = JSON.parse(read('server.json')); const guide = read('mcp/README.md');
   assert.equal(s.version, SERVER.version);
+  for (const f of ['README.md', 'mcp/README.md']) assert.deepEqual([...new Set([...read(f).matchAll(/mcp-(\d+\.\d+\.\d+)/g)].map((m) => m[1]))], [SERVER.version], `release link in ${f}`);
   assert.ok(s.description.length <= 100 && s.title.length <= 100); assert.ok(read('Dockerfile').includes('COPY mcp ./mcp'));
   for (const t of TOOLS) for (const f of ['README.md', 'mcp/README.md']) assert.ok(read(f).includes(`\`${t.name}\``), `${t.name} in ${f}`);
   for (const part of ['Data provided by the U.S. Food and Drug Administration (https://open.fda.gov).', 'Not for emergency alerts', 'to track the lifecycle of a recall', 'not legal notice', 'not affiliated with, approved by or endorsed by']) assert.ok(guide.includes(part), part);

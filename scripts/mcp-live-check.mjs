@@ -15,6 +15,8 @@ const cases = [
   ['search_consumer_product_recalls', { match: ['J Crew sweater'], days: 365 }, (d) => d.results.some((r) => r.recall_number === '26625' && r.level === 'possible' && r.written_as[0] === 'J. Crew ... Sweaters')],
   // The same recall by its company and with the brand behind.
   ['check_products', { items: ['J Crew Group LLC', 'sweater J Crew'], sources: ['consumer'] }, (d) => d.results.every((r) => r.status === 'possible_match' && r.recalls.some((x) => x.recall_number === '26625'))],
+  // A company with a product behind it, and the second name of a company (27040, October 2026, names only Costway). New in 0.3.1.
+  ['check_products', { items: ['J Crew Group LLC sweater', 'Goplus Corporation dba Costway', 'Goplus Corporation dba Costway high chair'], sources: ['consumer'] }, (d) => ['26625', '27040', '27040'].every((n, i) => d.results[i].status === 'possible_match' && d.results[i].recalls.some((x) => x.recall_number === n))],
   // Device recalls list up to millions of characters of serial numbers. A barcode is compared with all of them.
   ['check_products', { items: ['pump', '081131328947'], sources: ['device'] }, (d) => d.results[0].recalls_found > 0 && d.not_checked.length === 0],
   ['search_consumer_product_recalls', { days: 90, limit: 3 }, (d) => d.returned > 0 && d.total >= d.returned && ISO.test(d.results[0].announced) && d.results[0].url.startsWith('https://www.cpsc.gov/')],
