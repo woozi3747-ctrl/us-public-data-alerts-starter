@@ -170,6 +170,9 @@ export async function check(job, options = {}) {
   if (failed.length === sources.length) throw new Error(`No recall list could be read: ${failed.map((f) => `${f.source} (${f.problem})`).join('; ')}. Nothing was checked and no product was charged. Try again later.`);
 
   const found = new Map(products.map((p) => [p, []]));
+  const unclear = new Set(); // rows in which a company of the lists begins later than the row: "heater by Oakmere Inc"
+  const elsewhere = new Map(); // row -> the recalls that have the company, but not the product behind it
+  const notThis = (p, w, raw, source) => elsewhere.set(p, [...(elsewhere.get(p) ?? []), { company: w.text, recall: toRecord(source, raw, []).recall }]);
   const recordsRead = {};
   settled.forEach((s, i) => {
     if (s.status === 'rejected') return;
@@ -182,12 +185,13 @@ export async function check(job, options = {}) {
     const holders = new Map(); // key -> the numbers of the records that have it
     written.forEach((m, n) => { for (const k of m.keys()) holders.set(k, [...(holders.get(k) ?? []), n]); });
     const note = (given, w) => (w?.sure ? [{ given, recall: w.text }] : []);
-    const firms = companyIndex(source, raws, products.flatMap((p) => [p.company ?? p.inName?.company, ...p.others, ...(p.two ? [p.two.first, ...p.two.cuts.map((t) => t.company)] : [])]).filter(Boolean));
+    const firms = companyIndex(source, raws, products.flatMap((p) => [p.company ?? p.inName?.company, ...p.others, ...(p.later ?? []), ...(p.two ? [p.two.first, ...p.two.cuts.map((t) => t.company)] : [])]).filter(Boolean));
+    for (const p of products) if (p.later?.some((c) => firms.get(c.key)?.size)) unclear.add(p);
     // The second name of a company with two, in the brand column. Up to 0.2.8 only the first one was looked for.
-    const secondIn = (p, n) => { for (const x of p.others) { const c = sameCompany(firms, x, n); if (c) return { ...c, rule: 9 }; } return null; };
+    const secondIn = (p, n) => { for (const x of p.others) { const c = sameCompany(firms, x, n); if (c) return { ...c, rule: Math.max(c.rule ?? 0, 9) }; } return null; };
     // How this record writes the brand when it does not have it as given: other dots and spaces, or another legal form.
     const brandIn = (p, n) => { const w = otherWriting(brandKeys.get(p), p.brand, n); if (w) return { ...w, sure: true }; const c = sameCompany(firms, p.company, n) ?? secondIn(p, n); return c && { ...c, company: true }; };
-    // What the answer says about it. byCompany: a version before 0.2.6 did not find this. rule 7, 8 or 9: nor did one before 0.2.7, 0.2.8 or 0.2.9.
+    // What the answer says about it. byCompany: a version before 0.2.6 did not find this. rule 7 to 10: nor did one before 0.2.7, 0.2.8, 0.2.9 or 0.2.11.
     const about = (given, w, byRest = false, rule = 0) => ({ ...(w && !w.sure ? { otherForm: { given, recall: w.text } } : {}), ...(w?.company || byRest ? { byCompany: true } : {}), ...(w?.rule || rule ? { rule: Math.max(w?.rule ?? 0, rule) } : {}) });
     const aboutRow = (p, w, byRest) => about(p.brand, w, byRest, !byRest ? 0 : p.company.v7 ? 8 : p.company.whole ? 7 : 0);
     const seen = new Set(); // "record product" pairs that the search terms found
@@ -270,7 +274,7 @@ export async function check(job, options = {}) {
         if (seen.has(pair)) continue;
         const w = { ...(sameCompany(firms, one.company, n) ?? secondIn(p, n)), company: true };
         const rest = one.rest ? namesRest(source, raws[n], ...readyRest(one.rest), one.rest) : null;
-        if (one.rest && !rest) continue;
+        if (one.rest && !rest) { notThis(p, w, raws[n], source); continue; }
         seen.add(pair);
         const { recall } = toRecord(source, raws[n], []);
         const at = rest ? { matchedText: rest.text, foundIn: rest.field, context: `${w.text} ... ${rest.text}`, writtenAs: [], apart: { given: p.name, first: w.text, rest: rest.text } } : { matchedText: w.text, foundIn: w.field, context: w.text, writtenAs: note(one.first, w) };
@@ -291,15 +295,16 @@ export async function check(job, options = {}) {
           const others = otherNames(source, raws[n], a.first);
           const cut = a.sure ?? a.cuts.find((t) => others.has(t.company.key));
           for (const t of cut ? [cut] : a.cuts) { rest = product(n, t); if (rest) { by = t; break; } }
-          if (cut && isProduct(cut.rest) && !rest) continue;
+          if (cut && isProduct(cut.rest) && !rest) { notThis(p, w, raws[n], source); continue; }
           // Up to 0.2.8 the first name was found only with a legal form behind it.
-          w = { ...w, rule: a.first.forms.length ? Math.max(w.rule ?? 0, a.first.v7 ? 8 : 7) : 9 };
+          w = { ...w, rule: a.first.forms.length ? Math.max(w.rule ?? 0, a.first.v7 ? 8 : 7) : Math.max(w.rule ?? 0, 9) };
         } else {
           by = a.cuts.find((t) => !t.weak && (w = sameCompany(firms, t.company, n)));
           if (!by) continue;
-          if (isProduct(by.rest)) { rest = product(n, by); if (!rest) continue; } else if (by.rest) continue;
-          w = { ...w, rule: 9 };
+          if (isProduct(by.rest)) { rest = product(n, by); if (!rest) { notThis(p, w, raws[n], source); continue; } } else if (by.rest) continue;
+          w = { ...w, rule: Math.max(w.rule ?? 0, 9) };
         }
+        if (a.late) w = { ...w, rule: 10 };
         const { recall } = toRecord(source, raws[n], []);
         const names = rest ? p.name.slice(0, p.name.lastIndexOf(by.rest)).replace(/[\s\-\u2010-\u2015|:;,/]+$/u, '') : p.name; // without the product
         const at = rest ? { matchedText: rest.text, foundIn: rest.field, context: `${w.text} ... ${rest.text}`, writtenAs: [], apart: { given: p.name, first: w.text, rest: rest.text } } : { matchedText: w.text, foundIn: w.field, context: w.text, writtenAs: note(p.name, w) };
@@ -313,13 +318,19 @@ export async function check(job, options = {}) {
   const results = products.map((p) => {
     const hits = found.get(p).sort((a, b) => b.level - a.level || String(b.recall.date).localeCompare(String(a.recall.date)) || String(b.recall.recallNumber).localeCompare(String(a.recall.recallNumber)));
     const warnings = [...p.warnings];
-    const nothingToSearch = p.empty || ((p.longName || p.notEnglish) && !p.model && !p.upc);
-    if (p.longName) warnings.push(`The name has more than 6 words. A recall has to contain them in this order, so it is rarely found. Use a short name such as "space heater".${nothingToSearch ? '' : ' The other fields were checked.'}`);
+    // Seven words with a company in front are not one long name. When no recall names this company, that is an answer. When one
+    // does, but not with this product, the user may only have another word for it, so a long row stays "not checked".
+    const longName = p.longName && !(p.companyAndShort && !elsewhere.has(p) && !unclear.has(p));
+    const nothingToSearch = p.empty || ((longName || p.notEnglish) && !p.model && !p.upc);
+    if (longName) warnings.push(`The name has more than 6 words. A recall has to contain them in this order, so it is rarely found. Use a short name such as "space heater".${nothingToSearch ? '' : ' The other fields were checked.'}`);
     if (p.notEnglish) warnings.push(`${NOT_ENGLISH}${nothingToSearch ? '' : ' The other fields were checked.'}`);
     if (p.empty) warnings.push('No usable name, model, UPC or brand is left in this row.');
     warnings.push(...writingsOf(hits.map((h) => h.recall)).map(([given, all]) => `"${given}" is also written ${all.slice(0, 3).map((w) => `"${w}"`).join(', ')} in the recalls. It was taken as the same name.`));
     warnings.push(...formsOf(hits.map((h) => h.recall)).map(([given, all]) => `The recalls name ${all.slice(0, 3).map((w) => `"${w}"`).join(', ')}. The name is that of "${given}", the legal form or the country is not. Check that it is the same company.`));
     warnings.push(...partsOf(hits.map((h) => h.recall)).map(([given, all]) => `Some recalls do not have "${given}" as one name. They say ${all.slice(0, 3).map(([a, b]) => `"${a}" and "${b}"`).join(', or ')} apart from each other.`));
+    // "No match" for "Oakmere Inc lamp" must not hide that Oakmere has a recall: the user may have another word for the product.
+    const rest = hits.length ? [] : (elsewhere.get(p) ?? []).sort((a, b) => String(b.recall.date).localeCompare(String(a.recall.date)) || String(b.recall.recallNumber).localeCompare(String(a.recall.recallNumber)));
+    if (rest.length) warnings.push(`The recalls name "${rest[0].company}" ${rest.length === 1 ? 'once' : `${rest.length} times`}, but not with this product: ${rest.slice(0, 3).map((x) => x.recall.recallNumber ?? x.recall.title).join(', ')}${rest.length > 3 ? ' and others' : ''}. Look at them if the product can have another name.`);
     let status;
     if (hits.length) status = hits[0].recall.match;
     else status = failed.length || nothingToSearch ? 'not_checked' : 'no_match';
@@ -332,6 +343,7 @@ export async function check(job, options = {}) {
       sourcesChecked: sources.map((s) => SOURCES[s]).filter((s) => s in recordsRead),
       sourcesNotChecked: failed.map((f) => f.source),
       warnings,
+      ...(rest.length ? { sameCompanyOnly: rest.map((x) => ({ company: x.company, recallNumber: x.recall.recallNumber, date: x.recall.date, url: x.recall.url })) } : {}),
       // A result is charged only when every source was read and there was something to search for.
       charged: !failed.length && status !== 'not_checked',
     };

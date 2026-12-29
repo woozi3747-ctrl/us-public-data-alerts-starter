@@ -86,7 +86,7 @@ Node 20 or newer and nothing else. Add this to your client's MCP configuration
 }
 ```
 
-To install it as one file, use the MCP bundle on the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.1).
+To install it as one file, use the MCP bundle on the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.2).
 
 Or run it in Docker with the included [Dockerfile](Dockerfile) (stdio, so pass `-i`):
 

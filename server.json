@@ -3,7 +3,7 @@
   "name": "io.github.woozi3747-ctrl/us-public-data-alerts-starter",
   "title": "US Public Data Alerts",
   "description": "Check products for U.S. recalls. Search recalls, federal rules and contracts. No API key.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "repository": {
     "url": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter",
     "source": "github"
@@ -12,9 +12,9 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/download/mcp-0.3.1/us-public-data-alerts-0.3.1.mcpb",
-      "version": "0.3.1",
-      "fileSha256": "fcc7e4c1a6d696d1025732d92f1d913820d119a9f2b843c3e5c9875f2bfe97ff",
+      "identifier": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/download/mcp-0.3.2/us-public-data-alerts-0.3.2.mcpb",
+      "version": "0.3.2",
+      "fileSha256": "8356333b660f2bc8b9f2600a47ff90418e710bafad90a70367ff2195b195afae",
       "transport": {
         "type": "stdio"
       }

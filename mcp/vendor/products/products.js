@@ -1,10 +1,11 @@
 // Reads the product list: JSON (objects or plain strings) and a table pasted from a spreadsheet.
 import { besideBrand } from './brand.js';
-import { alias, companyFirst, companyOf, otherCompanies } from './company.js';
+import { alias, companyFirst, companyOf, laterCompanies, otherCompanies } from './company.js';
 
 export const MAX_PRODUCTS = 2000;
 const MAX_TEXT = 200;
 const LONG_NAME_WORDS = 6;
+const SHORT_WORDS = 3; // what the answers advise: "Try 1 to 3 words"
 
 export const COLUMNS = {
   id: ['id', 'sku', 'seller sku', 'seller-sku', 'asin', 'item id', 'product id', 'item number'],
@@ -105,6 +106,11 @@ function readProduct(raw) {
   out.restByCompany = Boolean(rest && !asWritten);
   if (rest) out.rest = rest; // the name without the brand of this row
   out.longName = Boolean(out.name) && (rest ?? out.name).split(' ').length > LONG_NAME_WORDS;
+  // With a company in the box, its name is compared whole and only the words behind it have to stand in this order.
+  // So "Oakmere Trading Co., Ltd. dba Fernway lamp" can be answered, when it is clear which words are the company.
+  const behind = out.inName?.clear && out.inName.rest ? out.inName.rest.split(' ').filter(Boolean).length : out.two?.first && !out.two.cuts.at(-1)?.weak ? out.two.product : null;
+  out.companyAndShort = out.longName && behind !== null && behind <= SHORT_WORDS;
+  out.later = out.companyAndShort ? laterCompanies(out.two ? out.name.split(/\b(?:dba|d\/b\/a|d\.\s?b\.\s?a|doing business as)\b/i)[0] : out.inName.first) : [];
   // A letter that no English text has. Greek ones do occur ("\u03b2-carotene").
   out.notEnglish = [...(out.name ?? '')].some((ch) => /\p{L}/u.test(ch) && !/[\p{Script=Latin}\p{Script=Greek}\p{Script=Common}]/u.test(ch));
   return { ...out, warnings };

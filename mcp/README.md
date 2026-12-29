@@ -42,7 +42,7 @@ Short names work best. "peanut butter" finds recalls that a full listing title m
 
 ## Run it
 
-**One file, no setup.** In a client that opens MCP bundles, such as Claude Desktop, download `us-public-data-alerts-0.3.1.mcpb` from the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.1) and open it. `node scripts/build-mcpb.mjs` builds the same file from this repository, byte for byte, and prints its SHA-256.
+**One file, no setup.** In a client that opens MCP bundles, such as Claude Desktop, download `us-public-data-alerts-0.3.2.mcpb` from the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.2) and open it. `node scripts/build-mcpb.mjs` builds the same file from this repository, byte for byte, and prints its SHA-256.
 
 **From this repository.** On your own computer (Node.js 20 or later, no dependencies):
 
@@ -87,6 +87,13 @@ docker run --rm -e PORT=8080 -p 8080:8080 us-public-data-alerts-mcp   # HTTP
 The server sends the search period, vehicle names, Federal Register terms and contract filters to the government API that answers them. Product names for `check_products` and the recall searches are compared on the server and are not sent on. The server writes no log of your searches. It keeps answers from the government APIs in memory for up to 15 minutes.
 
 Data provided by the U.S. Food and Drug Administration (https://open.fda.gov). Other sources: [CPSC](https://www.cpsc.gov/Recalls/CPSC-Recalls-Application-Program-Interface-API-Information), [NHTSA](https://www.nhtsa.gov/nhtsa-datasets-and-apis), [FederalRegister.gov](https://www.federalregister.gov) and [USAspending.gov](https://www.usaspending.gov). This is an independent tool. It is not affiliated with, approved by or endorsed by any of these agencies.
+
+## Changes in version 0.3.2
+
+- The English name of a company is found when the recall gives it in brackets behind the Chinese one: "Shenzhen Yuejia Mei Trading Co., Ltd." The same for the second company in one entry and for each of several shop names.
+- "Example Widget Trading Co., Ltd. dba Fernway dresser" is an answer now. Up to 0.3.1 an item of more than 6 words was always "not checked" when nothing was found. With a clear company name in front and up to 3 words of product behind it, it is "no match" when no recall names the company.
+- When recalls name the company but not the product, the note says so and gives their numbers. Before, a short item was only "no match".
+- The tools, their inputs and the shape of the answers are the same.
 
 ## Changes in version 0.3.1
 

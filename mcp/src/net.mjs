@@ -4,7 +4,7 @@
 //   - a pause between requests to NHTSA, which asks not to be used for bulk lookups
 // No Node-only imports.
 
-export const VERSION = '0.3.1';
+export const VERSION = '0.3.2';
 const MINUTE = 60_000;
 const CACHE_MS = 15 * MINUTE;
 const CACHE_BYTES = 48 * 1024 * 1024;

@@ -167,7 +167,9 @@ const asWritten = (x) => (!x.apart ? x.matchedText : x.apart.last ? `${x.apart.r
 const newestFirst = (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.recallNumber).localeCompare(String(a.recallNumber));
 // The answers of check(), one per id, exact matches first. The matching itself reads "Oakmere Foods Inc" as a product name and as
 // a company, with or without a product behind it. Up to 0.3.0 this file asked for the company in a second row.
-const byId = (results) => new Map(results.map((r) => [r.id, { status: r.status, recalls: [...r.recalls].sort((a, b) => (b.match === 'match') - (a.match === 'match') || newestFirst(a, b)) }]));
+const byId = (results) => new Map(results.map((r) => [r.id, { status: r.status, elsewhere: r.sameCompanyOnly ?? [], recalls: [...r.recalls].sort((a, b) => (b.match === 'match') - (a.match === 'match') || newestFirst(a, b)) }]));
+// "No match" for "Oakmere Inc lamp" must not hide that Oakmere has recalls: the user may have another word for the product.
+const otherProducts = (item, l) => ` "${item.slice(0, 60)}": ${l.length} recall${l.length === 1 ? ' names' : 's name'} "${l[0].company}", but not with this product (${l.slice(0, 3).map((x) => x.recallNumber ?? 'no number yet').join(', ')}${l.length > 3 ? ', ...' : ''}). Look at ${l.length === 1 ? 'it' : 'them'} if the product can have another name: ask again with the company alone.`;
 const sameCompany = (recalls) => formsOf(recalls).map(([given, all]) => ` "${given}" and ${all.slice(0, 3).map((w) => `"${w}"`).join(', ')} can be different companies: the legal form or the country is not the same.`).join('');
 
 const CODE_WORD = /^(?:upc|ean|gtin|ndc)(?:\s*(?:code|no\.?|number|#))?\s*[:#]?\s*(?=\d)/i; // "UPC 0 81131 32894 7"
@@ -194,17 +196,17 @@ async function checkProducts({ items, sources, days: daysBack }) {
     }));
     let status = r?.status ?? 'not_checked';
     if (status === 'not_checked') {
-      why.push(`"${item.slice(0, 60)}": ${!read[i] ? 'not a product name, a model or a UPC' : read[i].notEnglish ? 'the U.S. lists are in English. Ask again with the English name' : 'more than 6 words are rarely found in this order. Ask again with the brand and the product only'}.`);
+      why.push(`"${item.slice(0, 60)}": ${!read[i] ? 'not a product name, a model or a UPC' : read[i].notEnglish ? 'the U.S. lists are in English. Ask again with the English name' : r?.elsewhere.length ? 'more than 6 words. Ask again with the company alone' : 'more than 6 words are rarely found in this order. Ask again with the brand and the product only'}.`);
     } else if (status === 'no_match' && failed.length) status = 'not_checked'; // "no match" would claim more than was looked at
     return { item, status, recalls_found: r?.recalls.length ?? 0, recalls };
   });
-  const long = results.filter((r) => r.status === 'no_match' && r.item.split(/\s+/).length > 4).map((r) => `"${r.item.slice(0, 60)}"`);
+  const long = results.filter((r, i) => r.status === 'no_match' && !(read[i].two || read[i].inName) && r.item.split(/\s+/).length > 4).map((r) => `"${r.item.slice(0, 60)}"`);
   const names = wanted.map((s) => NAMES[s]).join(', ');
   const usesFda = wanted.some((s) => s !== 'consumer');
   return answer(
     [wanted.includes('consumer') && CPSC, usesFda && OPENFDA_CREDIT].filter(Boolean).join('; '),
     results.filter((r) => r.recalls_found).length, results,
-    `Recalls of the last ${daysBack} days in ${names}. ${NOT_SAFE} A match is by text: compare brand, model and dates before you act. Many recalls list no UPC, so also check by name.${sameCompany([...found.values()].flatMap((r) => r.recalls.slice(0, SHOWN)))}${long.length ? ` The words have to appear in this order, so a long name rarely matches. Try 1 to 3 words for ${long.join(', ')}.` : ''}${usesFda ? ` ${FDA_LIMITS}` : ''}`,
+    `Recalls of the last ${daysBack} days in ${names}. ${NOT_SAFE} A match is by text: compare brand, model and dates before you act. Many recalls list no UPC, so also check by name.${sameCompany([...found.values()].flatMap((r) => r.recalls.slice(0, SHOWN)))}${results.map((r, i) => (r.recalls_found || !found.get(String(i))?.elsewhere.length ? '' : otherProducts(r.item, found.get(String(i)).elsewhere))).join('')}${long.length ? ` The words have to appear in this order, so a long name rarely matches. Try 1 to 3 words for ${long.join(', ')}.` : ''}${usesFda ? ` ${FDA_LIMITS}` : ''}`,
     [...failed.map((f) => `${NAMES[f.source]}: ${f.why}`), ...why],
   );
 }

@@ -120,6 +120,26 @@ test('one odd item never stops the answer for the others', async () => {
   }
   for (const x of odd) { await good('search_consumer_product_recalls', { match: [x, 'heater'] }); await good('search_fda_recalls', { match: [x, 'milk'] }); }
 });
+test('one entry with several names: each of them is found, alone and with the product', async () => {
+  const day = (i) => new Date(Date.now() - i * 864e5).toISOString().slice(0, 10);
+  const row = (n, product, firm) => ({ RecallID: n, RecallNumber: String(n), RecallDate: `${day(n - 100)}T00:00:00`, LastPublishDate: `${day(n - 100)}T00:00:00`, Title: 'Lamps and Shirts Recalled Due to Fire Hazard', Description: '', URL: 'https://www.cpsc.gov/x', Products: [{ Name: product }], Importers: [], Manufacturers: [], Distributors: [{ Name: firm }], ProductUPCs: [], Hazards: [], Remedies: [], RemedyOptions: [] });
+  const rows = [row(101, 'Lamps', 'Oakmereyouxiangongsi (Oakmere Trading Co., Ltd.), dba Fernway, of China'), row(102, 'Shirts', 'Juniper Goods Co., Ltd., of China and Marlbrook Home Trading Co., Ltd., dba Zelkova, of China'), row(103, 'Lamps', 'Hollins LLC, dba Tamarack, Larkspur and Birchline, of Dayton, Ohio'), row(104, 'Shirts', 'Kestrel LLC, of Dayton, Ohio, dba Windrose')];
+  use({ fetchImpl: async () => new Response(JSON.stringify(rows)) });
+  const ask = async (item) => { const d = await good('check_products', { items: [item], sources: ['consumer'], days: 60 }); return [d.results[0].status, d.results[0].recalls.map((x) => x.recall_number).join()]; };
+  for (const [item, id] of [['Oakmere Trading Co Ltd', 101], ['Oakmere Trading Co Ltd lamp', 101], ['Oakmere Trading Co Ltd dba Fernway', 101], ['Oakmereyouxiangongsi dba Fernway lamp', 101], ['Juniper Goods Co Ltd', 102], ['Marlbrook Home Trading Co Ltd', 102], ['Juniper Goods Co Ltd dba Zelkova', 102], ['Hollins LLC dba Larkspur', 103], ['Hollins LLC dba Larkspur lamp', 103], ['Kestrel LLC dba Windrose', 104], ['Kestrel LLC, of Dayton, Ohio, dba Windrose', 104]]) assert.deepEqual(await ask(item), ['possible_match', String(id)], item);
+  for (const item of ['Hollins LLC dba Larkspur zebra', 'Larkspur Trading Inc', 'Juniper Goods Inc zebra', 'China Inc']) assert.deepEqual(await ask(item), ['no_match', ''], item);
+  assert.deepEqual(await ask('Marlbrook Home Trading Co., Ltd. table lamp'), ['not_checked', ''], '7 words, and the company has a recall');
+});
+test('more than 6 words with a company in front: "no match" only when no recall names the company', async () => {
+  const ask = async (item) => { const d = await good('check_products', { items: [item], sources: ['consumer'] }); return [d.results[0].status, /but not with this product \(27004\)/.test(d.note), d.not_checked.length]; };
+  assert.deepEqual(await ask('Zelkova Widget Trading Co., Ltd. dba Fernway lamp'), ['no_match', false, 0]);
+  assert.deepEqual(await ask('Zelkova Widget Goods Trading Company Inc table lamp'), ['no_match', false, 0]);
+  // The company has a recall, so the product may only have another name.
+  assert.deepEqual(await ask('Quillmark Trading Inc lamp'), ['no_match', true, 0]);
+  assert.deepEqual(await ask('Quillmark Trading, Inc. tall white table lamp'), ['not_checked', true, 1]);
+  // Not clear where the company ends, or too many words behind it.
+  for (const item of ['Zelkova Limited Edition Holiday doll with blue dress', 'Zelkova Goods LP record player with two speakers', 'Zelkova & Co. LLC Zelkova & Co. LLC youth shirt', 'Zelkova Widget Trading Inc large white wood lamp stand', 'Portable white wool blanket by Quillmark Trading Inc lamp', 'Portable white wool blanket Quillmark Trading Inc dba Zelkova']) assert.deepEqual(await ask(item), ['not_checked', false, 1], item);
+});
 test('a long name that ends in a legal form is still "not checked" when nothing is found', async () => {
   const d = await good('check_products', { items: ['Example Portable Electric Space Heater White Inc'], sources: ['consumer'] });
   assert.equal(d.results[0].status, 'not_checked'); assert.equal(d.not_checked.length, 1);
