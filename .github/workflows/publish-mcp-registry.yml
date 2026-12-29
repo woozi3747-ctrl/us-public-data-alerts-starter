@@ -21,6 +21,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # A published version cannot be changed. Stop here if the bundle is not public yet or is another file.
+      - name: Check server.json and the public bundle
+        run: node scripts/listing-check.mjs --live
+
       - name: Install cosign
         uses: sigstore/cosign-installer@v4.1.2
 
