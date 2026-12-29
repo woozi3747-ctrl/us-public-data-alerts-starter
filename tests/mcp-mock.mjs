@@ -21,11 +21,26 @@ export const DATA = {
   ],
   drug: [{ recall_number: 'D-0001-2099', classification: 'Class II', status: 'Ongoing', report_date: flat(12), recalling_firm: 'Example Pharma', product_description: 'Example tablets 10 mg', reason_for_recall: 'Test reason', openfda: { generic_name: ['EXAMPLOMYCIN'] } }],
 };
+// Numbers seen on the real API on 2026-12-29 (shortened lists). Everything else about these vehicles is invented.
+const CARS = {
+  'ford|escape|2020': ['19V633000', '26V782000'], 'ford|escape phev|2020': ['25V789000'], 'ford|f-150|2020': ['20V001000'],
+  'toyota|camry hybrid|2025': ['24V548000', '25V059000', '25V744000', '25V869000', '26V511000', '25V595000'],
+  'toyota|rav4|2022': ['22V519000'], 'toyota|rav4 hybrid|2022': ['22V239000'], 'toyota|rav4 prime|2022': ['22V239000', '22V519000', '23V478000'],
+  'jeep|wrangler|2021': ['21V028000', '26V363000'], 'jeep|wrangler phev|2021': ['21V949000'], 'jeep|wrangler 4xe|2021': ['24V720000', '26V363000'],
+  'volvo|xc90|2022': ['22V793000', '23V001000', '23V827000', '25V179000'], 'volvo|xc90phev|2022': ['25V392000'], 'ford|fusion|2019': ['19V001000'], 'ford|fusion energi|2019': ['19V099000'],
+  // Mercedes-Benz stands under two spellings with different recalls (seen on the NHTSA API 2026-12-30). 2025 Grand Cherokee: seen 2026-12-30.
+  'mercedes-benz|gle350|2022': ['22V936000', '23V178000', '23V835000'], 'mercedes-benz|gle 350|2022': ['23V880000', '22V365000', '24V724000', '22V680000'],
+  'mercedes-benz|gle 450|2022': ['23V880000'], 'mercedes-benz|glb 250|2022': ['22V001000'],
+  'mercedes-benz|amg gle53|2022': ['22V231000', '22V365000', '22V680000', '22V936000', '23V178000', '23V445000', '23V880000', '24V207000'],
+  'jeep|grand cherokee 4xe|2025': ['26V328000'], 'jeep|grand cherokee|2025': ['25V741000', '25V576000', '26V001000', '26V002000', '26V328000'],
+  'bmw|330i|2022': ['22V003000'], 'land rover|range rover|2021': ['21V668000'],
+};
+const MODELS = { 'ford|2020': ['ESCAPE', 'ESCAPE HEV', 'ESCAPE PHEV', 'F-150'], 'toyota|2025': ['CAMRY HYBRID', 'COROLLA'], 'jeep|2021': ['WRANGLER', 'WRANGLER UNLIMITED'] };
 const veh = (c, d, m) => ({ Make: 'HONDA', Model: m.toUpperCase(), ModelYear: '2020', NHTSACampaignNumber: c, ReportReceivedDate: d, Component: 'TEST', Summary: 'S', Consequence: 'C', Remedy: 'R', parkIt: false, parkOutSide: true });
 
 export function startMock() {
   const seen = [];
-  const state = { down: new Set(), html: new Set(), slow: new Set(), empty: new Set(), missing: 0 }; // hosts
+  const state = { down: new Set(), html: new Set(), slow: new Set(), empty: new Set(), noModels: new Set(), missing: 0 }; // hosts
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
     const u = new URL(req.url, 'http://x');
@@ -58,7 +73,16 @@ export function startMock() {
       return send(200, { count: 12, results: [{ title: 'T', type: 'Rule', document_number: '2099-00001', publication_date: ago(2), abstract: null, effective_on: null, comments_close_on: null, agencies: [{ raw_name: 'TEST AGENCY' }, { name: 'Test Agency' }], html_url: 'https://www.federalregister.gov/d/2099-00001' }] });
     }
     if (host === 'api.nhtsa.gov') {
-      if (q('model') === 'accord sport') return send(400, { Count: 0, Message: 'Bad request', results: [] });
+      const [make, model, year] = ['make', 'model', 'modelYear'].map((k) => q(k)?.toLowerCase());
+      if (path === '/products/vehicle/models') {
+        if (state.noModels.has(make)) return send(503, {});
+        const names = MODELS[`${make}|${year}`] ?? [];
+        return send(200, { count: names.length, results: names.map((name) => ({ modelYear: year, make: make.toUpperCase(), model: name })) });
+      }
+      const numbers = CARS[`${make}|${model}|${year}`];
+      if (numbers) return send(200, { Count: numbers.length, results: numbers.map((n, i) => ({ ...veh(n, dmy(10 + i), model), Make: make.toUpperCase(), ModelYear: year })) });
+      if (make !== 'honda' && make !== 'a') return send(400, { Count: 0, results: [] });
+      if (/^accord sport$|hybrid|^accord-|^accordsport$/.test(model)) return send(400, { Count: 0, Message: 'Bad request', results: [] });
       if (q('model') === 'none') return send(200, { Count: 0, results: [] });
       return send(200, { Count: 2, results: [veh(`${q('model')}1`, dmy(300), q('model')), veh(`${q('model')}2`, dmy(20), q('model'))] });
     }

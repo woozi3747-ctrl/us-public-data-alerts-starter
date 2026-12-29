@@ -66,8 +66,12 @@ With `--format jsonl`, every source uses the same fields. This record is made up
              "remedies": ["Refund"], "upcs": []}}
 ```
 
-Exit code 3 means that at least one vehicle could not be checked. NHTSA rejects names it
-does not know, and that is not the same as "no recalls".
+Exit code 3 means that at least one vehicle could not be checked. NHTSA gives the same error
+for a name that it does not use and for a vehicle without recalls. The scripts first try other
+hyphens and spaces ("f150" finds F-150). For Mercedes-Benz they always read both spellings
+("GLE350" and "GLE 350"), because NHTSA files different recalls under each; one `--vehicle` is
+enough. They do not look for hybrid names: add
+`--vehicle "toyota,camry hybrid,2025"` yourself, or use the MCP server, which looks for them.
 
 ## Use it from an AI assistant (MCP)
 
@@ -86,7 +90,7 @@ Node 20 or newer and nothing else. Add this to your client's MCP configuration
 }
 ```
 
-To install it as one file, use the MCP bundle on the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.2).
+To install it as one file, use the MCP bundle on the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.5).
 
 Or run it in Docker with the included [Dockerfile](Dockerfile) (stdio, so pass `-i`):
 

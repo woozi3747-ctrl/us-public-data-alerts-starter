@@ -16,7 +16,7 @@ In the two scripts every source returns the same record shape: source, id, date 
 
 ## Notes
 
-- [docs/api-notes.md](docs/api-notes.md): known problems in each API, such as NHTSA answering 400 for unknown vehicles
+- [docs/api-notes.md](docs/api-notes.md): known problems in each API, such as NHTSA answering 400 both for unknown vehicles and for vehicles without recalls
 - [examples/daily-alert.yml](examples/daily-alert.yml): GitHub Actions workflow that opens an issue for new records
 
 ## Optional

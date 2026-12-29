@@ -5,10 +5,11 @@ import { normalize as fdaRow } from '../vendor/fda/main.js';
 import { check, formsOf, readInput } from '../vendor/products/main.js';
 import { SOURCES } from '../vendor/products/sources.js';
 import { run as vehicleRun } from '../vendor/vehicle/main.js';
+import { isComplete, nameId, readVehicle, vehicleId } from '../vendor/vehicle/names.js';
 import { run as contractRun } from '../vendor/contracts/main.js';
 import { readTypes, searchTerm } from '../vendor/register/terms.js';
 import { NAMES, readList } from './lists.mjs';
-import { fetch } from './net.mjs';
+import { fetch, now } from './net.mjs';
 
 // Credit line as openFDA words it: https://open.fda.gov/terms/
 export const OPENFDA_CREDIT = 'Data provided by the U.S. Food and Drug Administration (https://open.fda.gov)';
@@ -20,6 +21,7 @@ const NHTSA = 'National Highway Traffic Safety Administration (NHTSA)';
 const LONG_TEXT = 600;
 const ALL = 100_000; // recalls per product that check() may return
 const SHOWN = 5; // recalls per item in an answer of check_products
+const OTHER_NAMES_MS = 20_000; // no new question about other names of a vehicle after this time: AI clients wait about a minute for a tool
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const str = { type: ['string', 'null'] };
@@ -98,10 +100,10 @@ export const TOOLS = [
     name: 'check_vehicle_recalls',
     title: 'Check vehicle recalls',
     description: 'List NHTSA safety recall campaigns for up to 5 vehicles by make, model and model year, newest first, with the defect, risk and remedy. '
-      + 'It covers the model, not one car: it cannot say whether a specific vehicle (VIN) is affected or already repaired. Not for bulk lookups. Vehicles in not_checked were not looked up.',
+      + 'It covers the model, not one car: it cannot say whether a specific vehicle (VIN) is affected or already repaired. Not for bulk lookups. NHTSA files some recalls only under the name of the hybrid or plug-in ("ESCAPE PHEV"), and some recalls of hybrids only under the plain name ("GRAND CHEROKEE" for the 4xe): the note and not_checked give such names. Ask again with that name when it is the vehicle.',
     inputSchema: schema({
       vehicles: {
-        type: 'array', minItems: 1, maxItems: 5, description: 'Vehicles to check. Use the base model name without a trim level.',
+        type: 'array', minItems: 1, maxItems: 5, description: 'Vehicles to check. Use the base model name without a trim level. Mercedes-Benz and the BMW 3 and 5 Series need the model number: "GLE 350", "330i". For a hybrid or plug-in, start with the base name too: the answer gives the name that NHTSA uses.',
         items: schema({
           make: { type: 'string', minLength: 1, maxLength: 60, description: 'Manufacturer, e.g. "honda".' },
           model: { type: 'string', minLength: 1, maxLength: 60, description: 'Model, e.g. "accord".' },
@@ -238,6 +240,35 @@ async function search(source, raws, match, toRow) {
 }
 const newest = (rows, key) => rows.sort((a, b) => String(b[key]).localeCompare(String(a[key])));
 
+// NHTSA answers a vehicle without recalls and a name that it does not use in the same way. The answer must not decide which one it is.
+const hint = ({ make, model }) => {
+  const [maker, own] = nameId(readVehicle({ make, model })).split('|');
+  if (maker === 'mercedesbenz') return 'NHTSA files Mercedes-Benz recalls under the model with its number: try "GLE 350", not "GLE" or "GLE 350 4MATIC".';
+  if (maker === 'bmw' && /^[35]\d*\p{L}/u.test(own)) return 'NHTSA files recalls of the BMW 3 and 5 Series under the model number: try "330i", not "3 Series" or "330i xDrive".';
+  return 'Try the base model name without a trim level.';
+};
+const noResults = (v) => {
+  const similar = v.similarNames;
+  const names = similar?.map((v) => `${v.model} (${v.campaigns})`) ?? [];
+  return `NHTSA returned nothing under this name. Either there are no recalls or NHTSA uses another name. ${names.length ? `It has recalls under similar names: ${names.join(', ')}. If one is the vehicle, ask again with that name.${similar.cut ? ' There was no time to look up all similar names.' : ''}` : `${similar ? 'No similar name with recalls was found.' : 'Similar names were not looked up.'} ${hint(v)}`}`;
+};
+// The list is complete for the names that were given. NHTSA files some recalls only under the name of the hybrid or plug-in, and some
+// recalls of hybrids only under the plain name.
+const campaigns = (found) => found.map((v) => `${v.modelYear} ${v.make} ${v.model} (${v.campaignNumbers.slice(0, SHOWN).join(', ')}${v.campaignNumbers.length > SHOWN ? ` and ${v.campaignNumbers.length - SHOWN} more` : ''})`).join('; ');
+const otherNames = (found, plain, unknown) => [
+  found.length && ` NOT IN THE LIST: NHTSA has more recalls under hybrid or plug-in names: ${campaigns(found)}. If one is the vehicle, ask again with that name.`,
+  plain.length && ` NOT IN THE LIST: NHTSA has more recalls under the plain name of a hybrid or electric vehicle: ${campaigns(plain)}. Some of them can cover the hybrid or electric version too. Ask again with that name as well.`,
+  unknown && ` Hybrid, plug-in and plain names were not${plain.length || found.length ? ' all' : ''} looked up for ${unknown} vehicle${unknown === 1 ? '' : 's'}.`,
+].filter(Boolean).join('');
+
+// NHTSA has "GLE350" and "GLE 350" as two names of one car, with different recalls. Without this the list looks like two cars.
+const twoSpellings = (rows) => {
+  const cars = new Map();
+  for (const r of rows) cars.set(nameId(r), (cars.get(nameId(r)) ?? new Set()).add(r.model));
+  return [...cars.values()].map((names) => [...names]).filter((models) => models.length > 1)
+    .map((models) => ` NHTSA has recalls of one vehicle under ${models.map((m) => `"${m}"`).join(' and ')}. The list has both.`).join('');
+};
+
 const RUN = {
   check_products: checkProducts,
 
@@ -264,19 +295,23 @@ const RUN = {
   },
 
   async check_vehicle_recalls(a) {
-    const rows = await vehicleRun({ vehicles: a.vehicles.map((v) => ({ make: v.make, model: v.model, modelYear: v.year })) });
+    const vehicles = a.vehicles.map((v) => ({ make: v.make, model: v.model, modelYear: v.year }));
+    if (!vehicles.some((v) => isComplete(readVehicle(v)))) throw new Error('Nothing was checked. Give a make and a model, for example "honda" and "accord".');
+    const until = now() + OTHER_NAMES_MS;
+    const rows = await vehicleRun({ vehicles }, { mayAsk: () => now() < until });
     const notChecked = rows.skippedVehicles.map((v) => {
       const name = `${v.modelYear} ${v.make} ${v.model}`;
-      return /^NHTSA 400\b/.test(v.error)
-        ? `${name}: NHTSA does not know this make, model and year. Try the base model name without a trim level.`
-        : `${name}: ${/^NHTSA \d+/.test(v.error) ? `NHTSA answered with error ${v.error.match(/\d+/)[0]}` : sentence(new Error(v.error)).slice(0, -1)}. Try again later.`;
+      if (v.reason === 'no results') return `${name}: ${noResults(v)}`;
+      if (v.reason === 'incomplete') return `${name}: not a make and a model.`;
+      return `${name}: ${/^NHTSA \d+/.test(v.error) ? `NHTSA answered with error ${v.error.match(/\d+/)[0]}` : sentence(new Error(v.error)).slice(0, -1)}. Try again later.`;
     });
-    if (notChecked.length === a.vehicles.length) throw new Error(`Nothing was checked. ${notChecked.join(' ')} This does not mean there is no recall. A VIN can be checked at https://www.nhtsa.gov/recalls.`);
+    const different = new Set(vehicles.map((v) => vehicleId(readVehicle(v)))).size;
+    if (rows.skippedVehicles.length === different && rows.skippedVehicles.every((v) => v.reason !== 'no results')) throw new Error(`Nothing was checked. ${notChecked.join(' ')} This does not mean there is no recall. A VIN can be checked at https://www.nhtsa.gov/recalls.`);
     const all = rows.map((r) => ({
       vehicle: `${r.modelYear} ${r.make} ${r.model}`, campaign: val(r.campaignNumber), report_date: isoDate(r.reportReceivedDate), component: val(r.component),
       summary: cut(r.summary), consequence: cut(r.consequence), remedy: cut(r.remedy), park_it: r.parkIt, park_outside: r.parkOutside,
     })).sort((p, q) => String(q.report_date).localeCompare(String(p.report_date)));
-    return answer(NHTSA, all.length, all.slice(0, a.limit), `Recalls for the model and year, not for one car. An empty list can also mean that NHTSA spells the name differently. Check a VIN at https://www.nhtsa.gov/recalls.`, notChecked);
+    return answer(NHTSA, all.length, all.slice(0, a.limit), `Recalls for the model and year, not for one car. An empty list does not show that there is no recall. NHTSA can use another name.${twoSpellings(rows)}${otherNames(rows.underHybridNames, rows.underPlainNames, rows.hybridsUnknown)} Check a VIN at https://www.nhtsa.gov/recalls.`, notChecked);
   },
 
   async search_federal_register(a) {

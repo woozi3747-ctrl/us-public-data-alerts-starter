@@ -1,12 +1,14 @@
 // Every request to a government API goes through this fetch().
 //   - a time limit per request, shorter than the time an AI client waits for a tool
 //   - a small memory cache, so that ten questions about the same period are one request
-//   - a pause between requests to NHTSA, which asks not to be used for bulk lookups
+//   - a pause between requests to NHTSA, which asks not to be used for bulk lookups. "Nothing under this name" is kept for a minute,
+//     because one question about a vehicle leads to the same name in several ways
 // No Node-only imports.
 
-export const VERSION = '0.3.2';
+export const VERSION = '0.3.5';
 const MINUTE = 60_000;
 const CACHE_MS = 15 * MINUTE;
+const NOTHING_MS = MINUTE; // NHTSA answers HTTP 400 for a name without recalls
 const CACHE_BYTES = 48 * 1024 * 1024;
 const TIMEOUT_MS = { 'www.saferproducts.gov': 25_000, 'api.usaspending.gov': 15_000 };
 const DEFAULT_TIMEOUT_MS = 12_000;
@@ -24,18 +26,19 @@ const defaults = () => ({
   fdaKey: globalThis.process?.env?.OPENFDA_API_KEY || null,
 });
 let cfg = defaults();
-const cache = new Map(); // url -> { text, at }, oldest first
+const cache = new Map(); // url -> { text, status, at }, oldest first
 let cacheBytes = 0;
 const nextSlot = new Map(); // host -> time from which the next request may go out
 
 export function configure(options = {}) { cfg = { ...defaults(), ...options }; }
+export const now = () => cfg.now();
 export function resetNet() { cfg = defaults(); cache.clear(); cacheBytes = 0; nextSlot.clear(); }
 
 function drop(key) { cacheBytes -= cache.get(key).text.length; cache.delete(key); }
-function remember(key, text) {
+function remember(key, text, status = 200) {
   if (text.length > CACHE_BYTES / 4) return;
   if (cache.has(key)) drop(key);
-  cache.set(key, { text, at: cfg.now() });
+  cache.set(key, { text, status, at: cfg.now() });
   cacheBytes += text.length;
   while (cacheBytes > CACHE_BYTES) drop(cache.keys().next().value);
 }
@@ -60,7 +63,7 @@ export async function fetch(address, init = {}) {
   const isGet = (init.method ?? 'GET') === 'GET';
   const hit = isGet && cache.get(key);
   if (hit) {
-    if (cfg.now() - hit.at < CACHE_MS) return jsonResponse(hit.text);
+    if (cfg.now() - hit.at < (hit.status === 200 ? CACHE_MS : NOTHING_MS)) return jsonResponse(hit.text, hit.status);
     drop(key);
   }
   await waitForSlot(host);
@@ -92,5 +95,6 @@ export async function fetch(address, init = {}) {
   }
   // openFDA says "no matches" with a 404 and this code. Any other 404 is a fault and must not read as "no recalls".
   if (res.status === 404 && host === 'api.fda.gov' && !text.includes('"NOT_FOUND"')) return jsonResponse('{}', 502);
+  if (isGet && res.status === 400 && host === 'api.nhtsa.gov') remember(key, text, 400);
   return jsonResponse(text, res.status);
 }

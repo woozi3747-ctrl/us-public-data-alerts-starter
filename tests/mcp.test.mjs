@@ -266,27 +266,117 @@ test('the openFDA key goes only to openFDA and is never shown', async () => {
   mock.state.down.add('api.fda.gov');
   assert.doesNotMatch(await bad('search_fda_recalls', { days: 7 }), /SECRET1/);
 });
-test('vehicles: newest first, ISO dates, unknown model is "not checked"', async () => {
+test('vehicles: newest first, ISO dates, a name without an answer is "not checked"', async () => {
   const d = await good('check_vehicle_recalls', { vehicles: [{ make: 'honda', model: 'accord', year: 2020 }, { make: 'honda', model: 'accord sport', year: 2020 }, { make: 'honda', model: 'none', year: 2020 }] });
   assert.deepEqual(d.results.map((r) => r.campaign), ['accord2', 'accord1']); assert.match(d.results[0].report_date, /^\d{4}-\d\d-\d\d$/);
   assert.deepEqual([d.results[0].park_it, d.results[0].park_outside], [false, true]);
-  assert.equal(d.not_checked.length, 1); assert.match(d.not_checked[0], /^2020 honda accord sport: NHTSA does not know/);
-  await bad('check_vehicle_recalls', { vehicles: [{ make: 'honda', model: 'accord sport', year: 2020 }] }, /Nothing was checked.*does not mean there is no recall/);
+  assert.equal(d.not_checked.length, 1); assert.equal(d.not_checked[0], '2020 honda accord sport: NHTSA returned nothing under this name. Either there are no recalls or NHTSA uses another name. It has recalls under similar names: ACCORD (2). If one is the vehicle, ask again with that name.');
+  assert.doesNotMatch(JSON.stringify(d), /does not know/);
+});
+const car = (make, model, year) => ({ make, model, year }); const cars = (...vehicles) => good('check_vehicle_recalls', { vehicles });
+const asked = () => mock.seen.map((r) => r.params.get('model') ?? 'list');
+test('vehicles: a name written with other hyphens or spaces finds its recalls', async () => {
+  for (const model of ['f150', 'F 150', 'f-150']) { const d = await cars(car('ford', model, 2020)); assert.deepEqual([d.results.map((r) => [r.vehicle, r.campaign]), d.not_checked], [[['2020 FORD F-150', '20V001000']], []], model); }
+});
+test('vehicles: nothing under the plain name, recalls under the hybrid name: an answer that says so, not an error and not "no recalls"', async () => {
+  const d = await cars(car('toyota', 'camry', 2025)); assert.deepEqual([d.total, d.results], [0, []]);
+  assert.match(d.not_checked[0], /^2025 toyota camry: NHTSA returned nothing under this name\. Either there are no recalls or .* similar names: CAMRY HYBRID \(6\)\./); assert.match(d.note, /An empty list does not show that there is no recall/);
+  assert.equal((await cars(car('toyota', 'camry hybrid', 2025))).total, 6);
+  assert.match((await cars(car('toyota', 'zzqx', 2025))).not_checked[0], /No similar name with recalls was found\. Try the base model name/);
+});
+test('vehicles: recalls that NHTSA has only under a hybrid or plug-in name stand in the note, not in the list', async () => {
+  for (const [v, own, want] of [[car('ford', 'escape', 2020), 2, '2020 FORD ESCAPE PHEV (25V789000)'], [car('jeep', 'wrangler', 2021), 2, '2021 JEEP WRANGLER 4XE (24V720000); 2021 JEEP WRANGLER PHEV (21V949000)'], [car('toyota', 'rav4', 2022), 1, '2022 TOYOTA RAV4 HYBRID (22V239000); 2022 TOYOTA RAV4 PRIME (22V239000, 23V478000)']]) {
+    const d = await cars(v); assert.equal(d.total, own); assert.deepEqual(d.not_checked, []); assert.ok(d.note.includes(` NOT IN THE LIST: NHTSA has more recalls under hybrid or plug-in names: ${want}. If one is the vehicle, ask again with that name.`), d.note);
+  }
+  const plain = await cars(car('honda', 'accord', 2020)); assert.doesNotMatch(plain.note, /hybrid|undefined|\b0\b/i);
+  const both = await cars(car('ford', 'escape', 2020), car('ford', 'Escape PHEV', 2020)); assert.equal(both.total, 3); assert.doesNotMatch(both.note, /hybrid/i);
+});
+test('vehicles: the brake recall of a Volvo plug-in, which NHTSA has under XC90PHEV only, and FUSION ENERGI', async () => {
+  const d = await cars(car('volvo', 'xc90', 2022), car('ford', 'fusion', 2019)); assert.equal(d.total, 5); assert.ok(d.note.includes('under hybrid or plug-in names: 2022 VOLVO XC90PHEV (25V392000); 2019 FORD FUSION ENERGI (19V099000). If one is'), d.note); assert.deepEqual(d.not_checked, []);
+  const own = await cars(car('volvo', 'XC90 PHEV', 2022)); assert.deepEqual(own.results.map((r) => [r.vehicle, r.campaign]), [['2022 VOLVO XC90PHEV', '25V392000']]); assert.match(own.note, /under the plain name of a hybrid or electric vehicle: 2022 VOLVO XC90 \(22V793000, /);
+  assert.match((await cars(car('volvo', 'XC90 T8 Recharge', 2022))).not_checked[0], /similar names: XC90 \(4\), XC90PHEV \(1\)\./);
+});
+test('vehicles: when the other names cannot be looked up, the recalls are still there and the answer says what is missing', async () => {
+  mock.state.noModels.add('ford'); mock.state.noModels.add('toyota');
+  const d = await cars(car('ford', 'escape', 2020), car('toyota', 'camry', 2025)); assert.equal(d.total, 2); assert.match(d.note, /Hybrid, plug-in and plain names were not looked up for 1 vehicle\./); assert.match(d.not_checked[0], /Similar names were not looked up\./);
+});
+test('vehicles: after 20 seconds only the vehicles themselves are asked', async () => {
+  let clock = 0; use({ now: () => clock, sleep: async (ms) => { clock += ms; }, fetchImpl: async (...a) => { clock += 9000; return fetch(...a); } });
+  const d = await cars(car('ford', 'escape', 2020), car('jeep', 'wrangler', 2021), car('toyota', 'camry', 2025), car('honda', 'accord', 2020)); assert.deepEqual(asked(), ['escape', 'list', 'ESCAPE HYBRID', 'wrangler', 'camry', 'accord']); assert.match(d.not_checked[0], /Similar names were not looked up/);
+  assert.equal(d.total, 6); assert.match(d.note, /not looked up for 3 vehicles\./);
+});
+const MB = 'mercedes-benz';
+test('vehicles: Mercedes-Benz has one car under two spellings, and both are in the list', async () => {
+  for (const [make, model] of [[MB, 'GLE350'], [MB, 'gle 350'], ['Mercedes', 'GLE-350'], ['mercedes benz', 'gle 350']]) {
+    const d = await cars(car(make, model, 2022)); assert.deepEqual([d.total, d.not_checked], [7, []], model);
+    for (const n of ['22V936000', '23V880000']) assert.ok(d.results.some((r) => r.campaign === n), `${model} ${n}`);
+    assert.match(d.note, / NHTSA has recalls of one vehicle under "GLE ?350" and "GLE ?350"\. The list has both\./);
+  }
+  const amg = await cars(car(MB, 'amg gle 53', 2022)); assert.deepEqual([amg.total, amg.results[0].vehicle], [8, '2022 MERCEDES-BENZ AMG GLE53']); assert.doesNotMatch(amg.note, /one vehicle under/);
+  assert.equal((await cars(car(MB, 'glb250', 2022))).results[0].vehicle, '2022 MERCEDES-BENZ GLB 250');
+  const two = await cars(car(MB, 'gle350', 2022), car(MB, 'glb250', 2022), car('volvo', 'xc90', 2022)); assert.equal(two.note.match(/one vehicle under/g).length, 1);
+  assert.doesNotMatch((await cars(car(MB, 'glb250', 2022), car(MB, 'amg gle 53', 2022))).note, /one vehicle under/);
+});
+test('vehicles: when one of the two spellings gets no answer, the other half is not shown as the whole', async () => {
+  use({ fetchImpl: async (u, o) => (/model=GLE\+350/i.test(String(u)) ? new Response('<html>', { status: 200 }) : fetch(u, o)) });
+  const d = await cars(car(MB, 'gle350', 2022), car('honda', 'accord', 2020)); assert.ok(d.results.every((r) => r.vehicle.includes('HONDA'))); assert.equal(d.not_checked.length, 1); assert.match(d.not_checked[0], /gle350: NHTSA sent a page that is not data\. Try again later\./);
+});
+test('vehicles: GLE and 3 Series are not names of NHTSA, the numbers are', async () => {
+  const gle = (await cars(car(MB, 'GLE', 2022))).not_checked[0]; assert.match(gle, /similar names: GLE350 \(7\), GLE 450 \(1\), AMG GLE53 \(8\)\. If one is the vehicle, ask again with that name\.$/);
+  assert.match((await cars(car('bmw', '3 series', 2022))).not_checked[0], /similar names: 330I \(1\)\./);
+  // Nothing found at all: the advice must not send the user to a name that NHTSA does not have either.
+  for (const [make, model, want] of [[MB, 'SLX', /with its number: try "GLE 350"/], ['mercedes', 'SLX 9 4MATIC', /with its number: try "GLE 350"/], ['bmw', '5 Series', /model number: try "330i"/], ['bmw', '530i xDrive', /model number: try "330i"/], ['bmw', 'X5', /base model name without a trim level/], ['toyota', '3 series', /base model name without a trim level/]]) {
+    const [line] = (await cars(car(make, model, 2001))).not_checked; assert.match(line, /No similar name with recalls was found\. /, model); assert.match(line, want, model); if (!String(want).includes('base')) assert.doesNotMatch(line, /base model/);
+  }
+});
+test('vehicles: a hybrid name leads to the recalls that NHTSA has only under the plain name', async () => {
+  const d = await cars(car('jeep', 'grand cherokee 4xe', 2025)); assert.equal(d.total, 1); assert.deepEqual(d.not_checked, []);
+  assert.ok(d.note.includes(' NOT IN THE LIST: NHTSA has more recalls under the plain name of a hybrid or electric vehicle: 2025 JEEP GRAND CHEROKEE (25V741000, 25V576000, 26V001000, 26V002000). Some of them can cover the hybrid or electric version too. Ask again with that name as well.'), d.note);
+  assert.doesNotMatch(d.note, /under hybrid or plug-in names|looked up/);
+  assert.doesNotMatch((await cars(car('jeep', 'grand cherokee 4xe', 2025), car('jeep', 'grand cherokee', 2025))).note, /NOT IN THE LIST/);
+});
+test('vehicles: when the time is over, the names that were found until then are still given', async () => {
+  let clock = 0; const slow = (ms) => use({ now: () => clock, sleep: async (x) => { clock += x; }, fetchImpl: async (...a) => { clock += ms; return fetch(...a); } });
+  slow(3500); let d = await cars(car(MB, 'gle', 2022)); assert.match(d.not_checked[0], /similar names: GLE350 \(7\)\. If one is the vehicle, ask again with that name\. There was no time to look up all similar names\.$/);
+  resetNet(); clock = 0; slow(7500); d = await cars(car('toyota', 'rav4', 2022)); assert.equal(d.total, 1); assert.match(d.note, /RAV4 HYBRID \(22V239000\)\. If one is.* Hybrid, plug-in and plain names were not all looked up for 1 vehicle\./); assert.doesNotMatch(d.note, /RAV4 PRIME/);
+  resetNet(); clock = 0; slow(11000); d = await cars(car(MB, 'gle', 2022)); assert.match(d.not_checked[0], /Similar names were not looked up\. NHTSA files Mercedes-Benz recalls/);
+});
+test('vehicles: the same name is asked once in a minute, and Mercedes-Benz under one name of the make', async () => {
+  let clock = 0; use({ now: () => clock }); const d = await cars(car('mercedesbenz', 'gle 350 4matic', 2022)); assert.match(d.not_checked[0], /similar names: GLE ?350 \(7\)/i);
+  const sent = mock.seen.filter((r) => r.params.has('model')).map((r) => `${r.params.get('make')}|${r.params.get('model')}`.toLowerCase()); assert.ok(sent.length > 5); assert.deepEqual(sent.filter((x) => !x.startsWith('mercedes-benz|')), []);
+  assert.equal(new Set(sent).size, sent.length); mock.seen.length = 0;
+  assert.deepEqual(await cars(car('mercedesbenz', 'gle 350 4matic', 2022)), d); /* "nothing" must not come back as an empty list */ assert.equal(mock.seen.filter((r) => r.params.has('model')).length, 0);
+  clock += 60_000; await cars(car('mercedesbenz', 'gle 350 4matic', 2022)); assert.ok(mock.seen.filter((r) => r.params.has('model')).length > 5);
+  mock.seen.length = 0; mock.state.down.add('api.nhtsa.gov'); for (const _ of [1, 2]) await bad('check_vehicle_recalls', { vehicles: [car('kia', 'rio', 2020)] }, /error 500/); assert.equal(mock.seen.length, 6); // a fault is asked again
+});
+test('vehicles: an error only when nothing was checked', async () => {
+  await bad('check_vehicle_recalls', { vehicles: [car('-', '-', 2020)] }, /^Nothing was checked\. Give a make and a model/); assert.equal(mock.seen.length, 0);
+  mock.state.html.add('api.nhtsa.gov'); await bad('check_vehicle_recalls', { vehicles: [car('honda', 'accord', 2020), car('Honda', 'accord', 2020)] }, /^Nothing was checked\. 2020 honda accord: NHTSA sent a page that is not data\. Try again later\. This does not mean there is no recall/); mock.state.html.clear();
+  use({ fetchImpl: async (u, o) => (String(u).includes('model=accord') ? new Response('<html>', { status: 200 }) : fetch(u, o)) });
+  const d = await cars(car('honda', 'none', 2020), car('honda', 'accord', 2020)); assert.equal(d.total, 0); assert.match(d.not_checked[0], /accord: NHTSA sent a page that is not data/); // the first one was answered
+  use(); assert.match((await cars(car('-', '-', 2020), car('honda', 'accord', 2020))).not_checked[0], /not a make and a model/);
 });
 test('NHTSA gets at most one request per half second, other sources do not wait', async () => {
   let clock = 1000; const waits = [];
   use({ now: () => clock, sleep: async (ms) => { waits.push(ms); clock += ms; } });
   await good('check_vehicle_recalls', { vehicles: ['a', 'b', 'c'].map((model) => ({ make: 'honda', model, year: 2020 })) });
-  assert.deepEqual(waits, [500, 500]);
-  await good('search_consumer_product_recalls', {}); assert.equal(waits.length, 2);
+  assert.deepEqual(asked(), ['a', 'list', 'A HYBRID', 'b', 'B HYBRID', 'c', 'C HYBRID']); // the list of models once
+  assert.deepEqual(waits, Array(6).fill(500));
+  await good('search_consumer_product_recalls', {}); assert.equal(waits.length, 6);
 });
 test('answers are kept for 15 minutes, faults are not kept', async () => {
   let clock = 0; use({ now: () => clock });
   mock.state.down.add('www.saferproducts.gov'); await bad('search_consumer_product_recalls', {}); mock.state.down.clear();
   await good('search_consumer_product_recalls', {}); await good('search_consumer_product_recalls', { match: ['toy'] });
   assert.equal(mock.seen.length, 2);
-  clock += 15 * 60_000; await good('search_consumer_product_recalls', {}); assert.equal(mock.seen.length, 3);
+  clock += 14 * 60_000; await good('search_consumer_product_recalls', {}); assert.equal(mock.seen.length, 2);
+  clock += 60_000; await good('search_consumer_product_recalls', {}); assert.equal(mock.seen.length, 3);
 });
+test('a refusal by another source is not kept', async () => {
+  let n = 0; use({ fetchImpl: async () => { n += 1; return new Response('{}', { status: 400 }); } });
+  for (const _ of [1, 2]) await bad('search_federal_register', { terms: ['tariff'] }, /error 400/); assert.equal(n, 2);
+});
+test('vehicles: another make is still asked with a space for its hyphen', async () => { assert.equal((await cars(car('land-rover', 'range rover', 2021))).total, 1); });
 test('Federal Register: type names work, any one term is enough, unknown type stops', async () => {
   const d = await good('search_federal_register', { terms: ['tariff', 'steel import'], types: ['Rule', 'PRORULE'], limit: 3 });
   assert.equal(d.total, 12); assert.deepEqual(d.results[0].agencies, ['TEST AGENCY', 'Test Agency']);

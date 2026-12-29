@@ -19,7 +19,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Look for new records
         run: |
-          watch() { python3 python/alerts.py "$@" --state seen-alerts.json >> new.txt; }
+          # Exit code 3 means that a vehicle could not be checked: NHTSA has nothing under its name or did
+          # not answer. The log says which one and why, and the next run asks again.
+          # It must not stop the other alerts. Every other error does.
+          watch() { python3 python/alerts.py "$@" --state seen-alerts.json >> new.txt || [ $? -eq 3 ]; }
           watch federal-register --term tariff --type RULE --type PRORULE
           watch cpsc --match battery --match charger
           watch fda --product food --match peanut

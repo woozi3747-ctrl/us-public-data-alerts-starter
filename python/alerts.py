@@ -160,17 +160,82 @@ def cpsc(opts, today):
                      upcs=[u["UPC"] for u in r.get("ProductUPCs") or [] if u.get("UPC")])
 
 
+def spellings(name):
+    """NHTSA compares names to the letter: "f150" gets the same HTTP 400 as a car that does
+    not exist, "F-150" has recalls."""
+    forms = [name.replace(" ", "-"),  # cr v -> cr-v
+             re.sub(r"(?<=[^\W\d_])(?=[0-9])", "-", name),  # f150 -> f-150
+             re.sub(r"(?<=[^\W\d_])(?=[0-9])", " ", name),  # model3 -> model 3
+             name.replace("-", " "),  # silverado-1500 -> silverado 1500
+             re.sub(r"[ -]", "", name)]  # rav-4 -> rav4
+    return [form for form in dict.fromkeys(forms) if form != name]
+
+
+def same_name(a, b):
+    """The same letters and digits: "F-150" and "f150" are one name, "F-250" is another."""
+    a, b = ("".join(c for c in str(x or "").lower() if c.isalnum()) for x in (a, b))
+    return a == b
+
+
+NOTHING_FOUND = ("NHTSA has nothing under this name. Either the vehicle has no recalls or NHTSA writes the name differently. "
+                 "Hybrids and plug-ins can have a name and recalls of their own, such as CAMRY HYBRID.")
+MERCEDES_HINT = " NHTSA has this make as MERCEDES-BENZ and files recalls under the number of the model: GLE350, not GLE."
+
+
+def twins(make, model):
+    """Mercedes-Benz stands under two spellings with different recalls. 2022: "GLE350" has three and
+    "GLE 350" has four others, one of them for the fuel pump. It is one car, so both have to be read."""
+    if not same_name(make, "mercedes-benz"):
+        return []
+    forms = [re.sub(r"(?<=[^\W\d_])[ -]?(?=[0-9])", gap, model, count=1) for gap in ("", " ")]
+    return [form for form in dict.fromkeys(forms) if form != model]
+
+
+def recalls_under(make, model, year):
+    """The rows under exactly this name, or None if NHTSA answers with HTTP 400."""
+    query = urlencode({"make": make, "model": model, "modelYear": year})
+    try:
+        return get_json("https://api.nhtsa.gov/recalls/recallsByVehicle?" + query).get("results") or []
+    except ApiError as err:
+        if err.status != 400:
+            raise
+        return None
+
+
+def vehicle_recalls(make, model, year):
+    def same_car(r):
+        # Another spelling counts only if NHTSA's own name is the same, so another model never slips in.
+        return same_name(r.get("Make"), make) and same_name(r.get("Model"), model)
+
+    asked = set()
+    maker = "mercedes-benz" if same_name(make, "mercedes-benz") else make
+    # The twins come first: "AMG GLE 53" is AMG GLE53 at NHTSA, and spellings() changes every space or none.
+    models = list(dict.fromkeys(twins(maker, model) + spellings(model)))
+    others = [(maker, m) for m in models] + [(m, model) for m in spellings(maker)]
+    for i, (mk, md) in enumerate([(maker, model)] + others[:4]):
+        asked.add((mk, md))
+        rows = recalls_under(mk, md, year)
+        if rows is None or (i > 0 and not (rows and all(map(same_car, rows)))):
+            continue
+        # A failed request ends in an error here: half of the recalls must not look like all of them.
+        for form in twins(mk, md):
+            if (mk, form) not in asked:
+                # search() drops a campaign that is under both
+                rows = rows + [r for r in recalls_under(mk, form, year) or [] if same_car(r)]
+        return rows
+    raise ApiError(400, NOTHING_FOUND + (MERCEDES_HINT if make.lower().startswith("mercedes") else ""))
+
+
 def nhtsa(opts, today, not_checked):
     for make, model, year in opts["vehicles"]:
-        query = urlencode({"make": make, "model": model, "modelYear": year})
         try:
-            body = get_json("https://api.nhtsa.gov/recalls/recallsByVehicle?" + query)
+            rows = vehicle_recalls(make, model, year)
         except ApiError as err:
-            # An unknown make/model/year is an HTTP 400 here, not an empty list.
+            # An unknown make/model/year and a vehicle without recalls both give an HTTP 400 here.
             # Report it: "could not check" must never look like "no recalls".
             not_checked.append({"vehicle": f"{make} {model} {year}", "error": str(err)})
             continue
-        for r in body.get("results") or []:
+        for r in rows:
             campaign = r["NHTSACampaignNumber"]
             day, month, yyyy = r["ReportReceivedDate"].split("/")  # day first
             yield record("nhtsa", f"{campaign}|{make}|{model}|{year}".lower(), f"{yyyy}-{month}-{day}",

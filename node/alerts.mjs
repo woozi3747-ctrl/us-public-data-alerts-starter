@@ -150,19 +150,77 @@ async function* cpsc(opts, today) {
   }
 }
 
+// NHTSA compares names to the letter: "f150" gets the same HTTP 400 as a car that does not exist, "F-150" has recalls.
+export function spellings(name) {
+  const forms = [
+    name.replaceAll(' ', '-'), // cr v -> cr-v
+    name.replace(/(?<=\p{L})(?=[0-9])/gu, '-'), // f150 -> f-150
+    name.replace(/(?<=\p{L})(?=[0-9])/gu, ' '), // model3 -> model 3
+    name.replaceAll('-', ' '), // silverado-1500 -> silverado 1500
+    name.replace(/[ -]/g, ''), // rav-4 -> rav4
+  ];
+  return [...new Set(forms)].filter((form) => form !== name);
+}
+// The same letters and digits: "F-150" and "f150" are one name, "F-250" is another.
+const lettersAndDigits = (name) => String(name ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export const sameName = (a, b) => lettersAndDigits(a) === lettersAndDigits(b);
+const NOTHING_FOUND = 'NHTSA has nothing under this name. Either the vehicle has no recalls or NHTSA writes the name differently. '
+  + 'Hybrids and plug-ins can have a name and recalls of their own, such as CAMRY HYBRID.';
+const MERCEDES_HINT = ' NHTSA has this make as MERCEDES-BENZ and files recalls under the number of the model: GLE350, not GLE.';
+
+// Mercedes-Benz stands under two spellings with different recalls. 2022: "GLE350" has three and "GLE 350" has four others,
+// one of them for the fuel pump. It is one car, so both have to be read.
+export function twins(make, model) {
+  if (!sameName(make, 'mercedes-benz')) return [];
+  const forms = ['', ' '].map((gap) => model.replace(/(?<=\p{L})[ -]?(?=[0-9])/u, gap));
+  return [...new Set(forms)].filter((form) => form !== model);
+}
+
+// The rows under exactly this name, or null if NHTSA answers with HTTP 400.
+async function recallsUnder(make, model, year) {
+  try {
+    return (await getJson(`https://api.nhtsa.gov/recalls/recallsByVehicle?${new URLSearchParams({ make, model, modelYear: year })}`)).results ?? [];
+  } catch (err) {
+    if (err.status !== 400) throw err;
+    return null;
+  }
+}
+
+async function vehicleRecalls(make, model, year) {
+  // Another spelling counts only if NHTSA's own name is the same, so another model never slips in.
+  const sameCar = (r) => sameName(r.Make, make) && sameName(r.Model, model);
+  const asked = new Set();
+  const maker = sameName(make, 'mercedes-benz') ? 'mercedes-benz' : make;
+  // The twins come first: "AMG GLE 53" is AMG GLE53 at NHTSA, and spellings() changes every space or none.
+  const models = [...new Set([...twins(maker, model), ...spellings(model)])];
+  const others = [...models.map((m) => [maker, m]), ...spellings(maker).map((m) => [m, model])].slice(0, 4);
+  for (const [i, [mk, md]] of [[maker, model], ...others].entries()) {
+    asked.add(`${mk}|${md}`);
+    const rows = await recallsUnder(mk, md, year);
+    if (!rows || (i > 0 && !(rows.length && rows.every(sameCar)))) continue;
+    // A failed request ends in an error here: half of the recalls must not look like all of them.
+    for (const form of twins(mk, md).filter((f) => !asked.has(`${mk}|${f}`))) {
+      const more = await recallsUnder(mk, form, year) ?? [];
+      rows.push(...more.filter(sameCar)); // search() drops a campaign that is under both
+    }
+    return rows;
+  }
+  throw new ApiError(400, NOTHING_FOUND + (/^mercedes/i.test(make) ? MERCEDES_HINT : ''));
+}
+
 async function* nhtsa(opts, today, notChecked) {
   for (const [make, model, year] of opts.vehicles) {
     const vehicle = `${make} ${model} ${year}`;
-    let body;
+    let rows;
     try {
-      body = await getJson(`https://api.nhtsa.gov/recalls/recallsByVehicle?${new URLSearchParams({ make, model, modelYear: year })}`);
+      rows = await vehicleRecalls(make, model, year);
     } catch (err) {
-      // An unknown make/model/year is an HTTP 400 here, not an empty list.
+      // An unknown make/model/year and a vehicle without recalls both give an HTTP 400 here.
       // Report it: "could not check" must never look like "no recalls".
       notChecked.push({ vehicle, error: err.message });
       continue;
     }
-    for (const r of body.results ?? []) {
+    for (const r of rows) {
       const [day, month, yyyy] = r.ReportReceivedDate.split('/'); // day first
       const campaign = r.NHTSACampaignNumber;
       yield record('nhtsa', `${campaign}|${make}|${model}|${year}`.toLowerCase(), `${yyyy}-${month}-${day}`,

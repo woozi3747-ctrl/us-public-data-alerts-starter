@@ -13,12 +13,25 @@ const FILES = {
   cpsc: [`${LIST}/vendor/cpsc`, ['main.js', 'match.js', 'compounds.js', 'negated.js', 'save.js', 'names.js', 'cpsc-record.js']],
   fda: [`${LIST}/vendor/fda`, ['main.js', 'match.js', 'compounds.js', 'save.js', 'names.js']],
   products: [`${LIST}/src`, ['main.js', 'apart.js', 'brand.js', 'company.js', 'index-terms.js', 'products.js', 'sources.js']],
-  vehicle: ['vehicle-recall-lookup/src', ['main.js', 'save.js']],
+  vehicle: ['vehicle-recall-lookup/src', ['main.js', 'names.js', 'save.js']],
   contracts: ['federal-contract-award-alert/src', ['main.js', 'agencies.js']],
 };
 // Every request goes through src/net.mjs (time limit, cache, pause between requests).
 export const HEAD = "import { fetch } from '../../src/net.mjs'; // added by tools/sync-vendor.mjs\n";
+// [text or pattern, new text, file]. A text belongs to one file, main.js if none is given. A pattern goes through all files.
 const EDITS = {
+  // An AI client waits about a minute for a tool, and the pause between requests is half a second. The published tool has more time.
+  vehicle: [
+    // When the time is over, the names that were found until then count, and `cut` tells that some were not looked up.
+    ["if (mayAsk && !mayAsk()) throw new Error('no time left for other names');", 'if (mayAsk && !mayAsk()) { found.cut = true; break; }'],
+    ['return found.map(({ numbers, ...name }) => ({ ...name, campaigns: numbers.length }));', 'return found.cut && !found.length ? null : Object.assign(found.map(({ numbers, ...name }) => ({ ...name, campaigns: numbers.length })), { cut: found.cut });'],
+    ['const found = (await askNames(names, make, v.modelYear, mayAsk))\n      .map((other)', 'const all = await askNames(names, make, v.modelYear, mayAsk);\n    const found = all.map((other)'],
+    ['return plain.length ? { plain: found, hybrids: [] } : { plain: [], hybrids: found };', 'return { cut: all.cut, ...(plain.length ? { plain: found, hybrids: [] } : { plain: [], hybrids: found }) };'],
+    ['underPlainNames.push(...others.plain);\n    } else hybridsUnknown += 1;', 'underPlainNames.push(...others.plain);\n    }\n    if (!others || others.cut) hybridsUnknown += 1;'],
+    // NHTSA has this make as MERCEDES-BENZ only (all names of the measured 31 models), so no other writing of it is asked for.
+    ["[['mercedes', 'MERCEDES-BENZ'],", "[['mercedes', 'MERCEDES-BENZ'], ['mercedes benz', 'MERCEDES-BENZ'], ['mercedesbenz', 'MERCEDES-BENZ'],", 'names.js'],
+    ['...spellings(v.make).map((make)', "...(core(v.make) === 'mercedesbenz' ? [] : spellings(v.make)).map((make)", 'names.js'],
+  ],
   products: [
     [/^\/\/ The Korean names .*\n/m, ''],
     [/'\.\.\/vendor\//g, "'../"],
@@ -30,8 +43,9 @@ const EDITS = {
 };
 function wanted(to, f, text) {
   let out = to !== 'products' && f === 'main.js' ? HEAD + text : text;
-  for (const [a, b] of EDITS[to] ?? []) {
-    if (typeof a === 'string' && f === 'main.js' && !out.includes(a)) throw new Error(`${to}/${f} has changed: "${a}" is not in it`);
+  for (const [a, b, file = 'main.js'] of EDITS[to] ?? []) {
+    if (typeof a === 'string' && f !== file) continue;
+    if (typeof a === 'string' && !out.includes(a)) throw new Error(`${to}/${f} has changed: "${a}" is not in it`);
     out = typeof a === 'string' ? out.replaceAll(a, b) : out.replace(a, b);
   }
   return out;

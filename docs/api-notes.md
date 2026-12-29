@@ -41,9 +41,24 @@ Docs: https://www.cpsc.gov/Recalls/CPSC-Recalls-Application-Program-Interface-AP
 
 Docs: https://www.nhtsa.gov/nhtsa-datasets-and-apis
 
-- **An unknown make, model or year is an HTTP 400** (*observed*), not an empty list. The
-  scripts print `COULD NOT CHECK` and exit with code 3, so a typo or a trim name
-  ("accord sport") never looks like "no recalls".
+- **HTTP 400 means "nothing under this name"** (*observed*). A typo, a trim name
+  ("accord sport") and a vehicle without recalls ("camry", 2025) all get it. The scripts
+  print `COULD NOT CHECK` and exit with code 3, so a typo never looks like "no recalls".
+- **Names are compared to the letter** (*observed*). "f150" gets a 400, "F-150" has recalls.
+  After a 400 the code tries up to four other spellings and accepts an answer only if NHTSA's
+  own name has the same letters and digits.
+- **Hybrids and plug-ins can have their own name and their own recalls** (*observed*):
+  ESCAPE PHEV, RAV4 PRIME, WRANGLER 4XE. The model list at
+  `/products/vehicle/models` does not contain all of them. The two scripts do not look for
+  such names. The MCP server does, but it does not know every name either.
+- **The same name can be written in two ways** (*observed*). The brake recall 25V392 is under
+  XC90PHEV for 2022 and not under XC90. "xc90 phev" gets a 400 for 2022, but the recall notice
+  writes XC90 PHEV for 2025.
+- **Mercedes-Benz recalls are split between two spellings** (*observed*). For 2022, "GLE350" has
+  3 recalls and "GLE 350" has 4 others, among them the fuel pump recall 23V880. Neither answer
+  mentions the other. The two scripts read both. If one of the two requests fails, they print
+  `COULD NOT CHECK` and no recalls, so half of the list never looks like all of it. Recalls are
+  under the number of the model: "gle" gets a 400.
 - **Dates are day first** (*observed*). `10/12/2020` is 10 December 2020.
 - **There is no VIN lookup here.** To see whether one car still needs a repair, use
   https://www.nhtsa.gov/recalls

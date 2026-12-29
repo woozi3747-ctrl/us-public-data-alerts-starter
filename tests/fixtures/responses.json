@@ -1590,6 +1590,800 @@
      }
     ]
    }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=honda&model=accord-sport&",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=honda&model=accordsport&",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=ford&model=f150&",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=ford&model=f-150&",
+   "json": {
+    "Count": 2,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V002000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2020",
+      "Make": "FORD",
+      "Model": "F-150"
+     },
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V003000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2020",
+      "Make": "FORD",
+      "Model": "F-150"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example+motors&model=x1&",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example+motors&model=x-1&",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V004000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2020",
+      "Make": "EXAMPLE MOTORS",
+      "Model": "X-1 LONG"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example+motors&model=x+1&",
+   "json": {
+    "Count": 0,
+    "results": []
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example-motors&model=x1&",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V005000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2020",
+      "Make": "EXAMPLE-MOTORS",
+      "Model": "X1"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=z9&",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=z-9&",
+   "status": 503,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=k-9&",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=k+9&",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V006000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2020",
+      "Make": "OTHER",
+      "Model": "K 9"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=k9&",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V007000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2020",
+      "Make": "EXAMPLE",
+      "Model": "K9"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=none&",
+   "json": {
+    "Count": 0,
+    "results": []
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=gle350&modelYear=2022",
+   "json": {
+    "Count": 2,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V011000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLE350"
+     },
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V012000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLE350"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=gle+350&modelYear=2022",
+   "json": {
+    "Count": 2,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V012000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLE 350"
+     },
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V013000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLE 350"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=GLE-350&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=GLE+350&modelYear=2022",
+   "json": {
+    "Count": 2,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V012000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLE 350"
+     },
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V013000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLE 350"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=GLE350&modelYear=2022",
+   "json": {
+    "Count": 2,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V011000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLE350"
+     },
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V012000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLE350"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amg+c+63&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amg+c63&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V026000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "AMG C63"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=c300&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V014000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "C300"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=c+300&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V015000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "C 300"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=s580&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V016000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "S580"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=s+580&modelYear=2022",
+   "status": 503,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amg+gle53&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V017000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "AMG GLE53"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amg+gle+53&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=e350&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V018000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "E350"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=e+350&modelYear=2022",
+   "json": {
+    "Count": 2,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V019000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "E 350 WAGON"
+     },
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V023000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "E 350"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=q-5&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V024000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "Q5 SPORT"
+     },
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V025000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "EXAMPLE",
+      "Model": "Q5"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=q5&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=example&model=q+5&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=eqe350&modelYear=2022",
+   "json": {
+    "Count": 0,
+    "Message": "Results returned successfully",
+    "results": []
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=eqe+350&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V020000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "EQE 350"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=Mercedes&model=gle&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=lexus&model=rx350&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V021000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "LEXUS",
+      "Model": "RX350"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=glc300&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=glc+300&modelYear=2022",
+   "json": {
+    "Count": 1,
+    "Message": "Results returned successfully",
+    "results": [
+     {
+      "Manufacturer": "Example Motor Co.",
+      "NHTSACampaignNumber": "00V022000",
+      "parkIt": false,
+      "parkOutSide": true,
+      "overTheAirUpdate": false,
+      "ReportReceivedDate": "10/12/2020",
+      "Component": "ELECTRICAL SYSTEM",
+      "Summary": "Made-up summary.",
+      "Consequence": "Made-up consequence.",
+      "Remedy": "Made-up remedy.",
+      "Notes": "",
+      "ModelYear": "2022",
+      "Make": "MERCEDES-BENZ",
+      "Model": "GLC 300"
+     }
+    ]
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amg+x99&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amg+x+99&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amg-x99&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amg+x-99&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
+  },
+  {
+   "url": "https://api.nhtsa.gov/recalls/recallsByVehicle?make=mercedes-benz&model=amgx99&modelYear=2022",
+   "status": 400,
+   "json": {
+    "Count": 0,
+    "Message": "Bad request"
+   }
   }
  ]
 }

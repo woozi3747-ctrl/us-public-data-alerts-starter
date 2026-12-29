@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { requests } from './mock-fetch.mjs';
-import { getJson, matches, search } from '../node/alerts.mjs';
+import { getJson, matches, sameName, search, spellings, twins } from '../node/alerts.mjs';
 
 const path = (p) => fileURLToPath(new URL(p, import.meta.url));
 const cases = JSON.parse(readFileSync(path('./fixtures/cases.json'), 'utf8'));
@@ -61,4 +61,33 @@ test('exit codes: 0 done, 2 bad arguments, 3 vehicle not checked', () => {
   const partial = cli('nhtsa', '--vehicle', 'honda,accord sport,2020');
   assert.equal(partial.status, 3);
   assert.match(partial.stderr, /COULD NOT CHECK honda accord sport 2020/);
+});
+
+test('NHTSA does not answer: exit code 3 and no half list', () => {
+  const half = cli('nhtsa', '--vehicle', 'mercedes-benz,s580,2022');
+  assert.deepEqual([half.status, half.stdout], [3, '']);
+  assert.match(half.stderr, /COULD NOT CHECK mercedes-benz s580 2022 \(this does not mean no recalls\): HTTP 503/);
+});
+
+test('other spellings of a vehicle name, the same in both scripts', () => {
+  assert.deepEqual(spellings('f150'), ['f-150', 'f 150']);
+  assert.deepEqual(spellings('rav-4'), ['rav 4', 'rav4']);
+  assert.deepEqual(spellings('accord'), []);
+  assert.ok(sameName('F-150', 'f150') && sameName('CR-V', 'cr v') && !sameName('F-150', 'F-250') && !sameName('F-150', 'F-150 LIGHTNING'));
+  const list = ['f150', 'rav-4', 'cr v', 'model3', 'model 3', 'silverado-1500', '4runner', 'c class', 'mx5 miata', 'e-tron gt', 'id.4', 'citro\u00ebn c3', 'x_1', '3', '', 'GLE350', 'gle 350', 'GLE-350', 'amg gle63 s', 'amg c-63 s 2', 'S 580 4MATIC', 'c 300 4', 'gle\u0663'];
+  assert.deepEqual(twins('Mercedes-Benz', 'GLE350'), ['GLE 350']);
+  assert.deepEqual(twins('mercedes benz', 'amg c-63 s 2'), ['amg c63 s 2', 'amg c 63 s 2']); // only the first number
+  assert.deepEqual([twins('mercedes-benz', 'gle'), twins('lexus', 'rx350')], [[], []]);
+  const code = 'import sys, json; sys.path.insert(0, sys.argv[1]); import alerts; names = json.load(sys.stdin); print(json.dumps([[alerts.spellings(a), alerts.twins("mercedes-benz", a), [alerts.same_name(a, b) for b in names]] for a in names]))';
+  const python = spawnSync('python3', ['-c', code, path('../python')], { input: JSON.stringify(list), encoding: 'utf8' });
+  assert.deepEqual(JSON.parse(python.stdout), list.map((a) => [spellings(a), twins('mercedes-benz', a), list.map((b) => sameName(a, b))]));
+});
+
+test('daily-alert.yml: a vehicle without results does not stop the other alerts, a failed request does', () => {
+  const line = readFileSync(path('../examples/daily-alert.yml'), 'utf8').split('\n').find((l) => l.includes('watch() {'));
+  const folder = mkdtempSync(join(tmpdir(), 'daily-'));
+  writeFileSync(join(folder, 'python3'), '#!/bin/sh\necho "$2"\nexit "$3"\n', { mode: 0o755 });
+  const run = (code) => spawnSync('bash', ['-e', '-c', `${line}\nwatch first ${code}\nwatch second 0\ncat new.txt`], { cwd: folder, encoding: 'utf8', env: { ...process.env, PATH: `${folder}:${process.env.PATH}` } });
+  assert.deepEqual([run(3).status, run(3).stdout.trim().split('\n').slice(-2)], [0, ['first', 'second']]);
+  for (const code of [1, 2]) assert.equal(run(code).status, 1);
 });
