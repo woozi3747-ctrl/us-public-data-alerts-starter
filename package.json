@@ -10,10 +10,12 @@
   "engines": { "node": ">=18.19" },
   "bin": { "us-public-data-alerts-mcp": "mcp/server.mjs" },
   "scripts": {
-    "test": "node --test tests/alerts.test.mjs tests/mcp.test.mjs && python3 -m unittest discover -s tests",
+    "test": "node --test tests/alerts.test.mjs tests/mcp.test.mjs tests/listing.test.mjs && python3 -m unittest discover -s tests",
     "live-check": "node scripts/live-check.mjs",
     "mcp-live-check": "node scripts/mcp-live-check.mjs",
     "example-check": "node scripts/example-check.mjs",
+    "build-mcpb": "node scripts/build-mcpb.mjs --write",
+    "listing-check": "node scripts/listing-check.mjs",
     "mcp": "node mcp/server.mjs"
   }
 }

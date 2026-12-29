@@ -8,5 +8,16 @@
     "url": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter",
     "source": "github"
   },
-  "websiteUrl": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter"
+  "websiteUrl": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter",
+  "packages": [
+    {
+      "registryType": "mcpb",
+      "identifier": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/download/mcp-0.3.0/us-public-data-alerts-0.3.0.mcpb",
+      "version": "0.3.0",
+      "fileSha256": "604e7b382b4b9747fd8c93786a4e5af0014003932e201dea1c1d19bce53fbef0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
 }

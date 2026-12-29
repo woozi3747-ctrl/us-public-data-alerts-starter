@@ -40,7 +40,9 @@ Short names work best. "peanut butter" finds recalls that a full listing title m
 
 ## Run it
 
-On your own computer (Node.js 20 or later, no dependencies):
+**One file, no setup.** In a client that opens MCP bundles, such as Claude Desktop, download `us-public-data-alerts-0.3.0.mcpb` from the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.0) and open it. `node scripts/build-mcpb.mjs` builds the same file from this repository, byte for byte, and prints its SHA-256.
+
+**From this repository.** On your own computer (Node.js 20 or later, no dependencies):
 
 ```json
 {

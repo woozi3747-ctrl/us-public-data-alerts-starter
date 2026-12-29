@@ -1,0 +1,33 @@
+{
+  "manifest_version": "0.3",
+  "name": "us-public-data-alerts",
+  "display_name": "US Recalls, Rules and Contracts",
+  "version": "0.3.0",
+  "description": "Check products for U.S. recalls. Search recalls, federal rules and contracts. No API key.",
+  "long_description": "Give your assistant a product list and ask what has been recalled. This extension checks U.S. consumer product recalls (CPSC) and FDA food, drug and device recalls, and shows what matched and where. It also looks up vehicle recalls (NHTSA), new federal rules (Federal Register) and new contract awards (USAspending).\n\n**What leaves your computer:** the search period, vehicle names, Federal Register terms and contract filters go to the government API that answers them. Product names for the recall searches are compared on your computer and are not sent. The extension keeps no log, and it has no account and no tracking.\n\n**Limits:** \"No match\" does not mean \"safe\". It covers only the sources and days in the answer. Meat and poultry recalls (USDA) are not included. FDA data is updated weekly. Not for emergency alerts, and not medical or legal advice.\n\nData provided by the U.S. Food and Drug Administration (https://open.fda.gov). Independent tool, not affiliated with, approved by or endorsed by any agency.",
+  "author": { "name": "SignalData Lab", "url": "https://signaldata-lab.pages.dev/" },
+  "repository": { "type": "git", "url": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter.git" },
+  "homepage": "https://signaldata-lab.pages.dev/",
+  "documentation": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/blob/main/mcp/README.md",
+  "support": "https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/issues",
+  "server": {
+    "type": "node",
+    "entry_point": "mcp/server.mjs",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/mcp/server.mjs"],
+      "env": { "PORT": "" }
+    }
+  },
+  "tools": [
+    { "name": "check_products", "description": "Check up to 10 product names, companies, models or UPC codes against CPSC and FDA recalls" },
+    { "name": "search_consumer_product_recalls", "description": "Search consumer product recalls (CPSC)" },
+    { "name": "search_fda_recalls", "description": "Search FDA food, drug or device recall reports" },
+    { "name": "check_vehicle_recalls", "description": "List NHTSA recall campaigns for up to 5 vehicles" },
+    { "name": "search_federal_register", "description": "Search rules, proposed rules, notices and presidential documents" },
+    { "name": "search_federal_contracts", "description": "Find new federal contract awards" }
+  ],
+  "keywords": ["recalls", "cpsc", "fda", "nhtsa", "federal-register", "government-contracts", "product-safety"],
+  "license": "MIT",
+  "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "node": ">=20.0.0" } }
+}
