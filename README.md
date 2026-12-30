@@ -1,5 +1,7 @@
 # US public data alerts: Python, Node and MCP starter
 
+[![us-public-data-alerts-starter MCP server on Glama](https://glama.ai/mcp/servers/woozi3747-ctrl/us-public-data-alerts-starter/badges/score.svg)](https://glama.ai/mcp/servers/woozi3747-ctrl/us-public-data-alerts-starter)
+
 Watch five official U.S. government data sources with one small script. No API keys, no
 packages to install, and one record format for all of them.
 
