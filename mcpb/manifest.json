@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "us-public-data-alerts",
   "display_name": "US Recalls, Rules and Contracts",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "Check products for U.S. recalls. Search recalls, federal rules and contracts. No API key.",
   "long_description": "Give your assistant a product list and ask what has been recalled. This extension checks U.S. consumer product recalls (CPSC) and FDA food, drug and device recalls, and shows what matched and where. It also looks up vehicle recalls (NHTSA), new federal rules (Federal Register) and new contract awards (USAspending).\n\n**What leaves your computer:** the search period, vehicle names, Federal Register terms and contract filters go to the government API that answers them. Product names for the recall searches are compared on your computer and are not sent. The extension keeps no log, and it has no account and no tracking.\n\n**Limits:** \"No match\" does not mean \"safe\". It covers only the sources and days in the answer. Meat and poultry recalls (USDA) are not included. FDA data is updated weekly. Not for emergency alerts, and not medical or legal advice.\n\nData provided by the U.S. Food and Drug Administration (https://open.fda.gov). Independent tool, not affiliated with, approved by or endorsed by any agency.",
   "author": { "name": "SignalData Lab", "url": "https://signaldata-lab.pages.dev/" },

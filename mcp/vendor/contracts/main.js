@@ -11,11 +11,13 @@ import { fetch } from '../../src/net.mjs'; // added by tools/sync-vendor.mjs
 // Output: clean JSON rows + a USASpending award-page URL per row.
 
 import { findAgency } from './agencies.js';
+import { readKeywords } from './keywords.js';
 
 const BASE = 'https://api.usaspending.gov/api/v2/search/spending_by_award/';
 const PAGE_SIZE = 100; // fixed page size: USASpending offset derives from limit, varying it overlaps pages
 const MAX_PAGES = 50;
 const MIN_KEYWORD_LENGTH = 3; // the API refuses the whole request when one keyword is shorter
+const MAX_KEYWORDS = 10;
 
 const FIELDS = [
   'Award ID',
@@ -66,13 +68,16 @@ async function fetchPage(filters, fields, sort, page, pause) {
 // 0001. Only the internal ID identifies an award.
 const awardKey = (r) => (r.generated_internal_id ? String(r.generated_internal_id) : null);
 
-// excludeIds may hold the internal ID or the whole award page address.
+// excludeIds may hold the internal ID or the whole award page address, in upper or lower case.
 const excludeKey = (value) => {
   const text = String(value).trim();
-  const id = text.match(/^https?:\/\/[^/]+\/award\/(.+?)\/?$/i)?.[1];
-  if (!id) return text;
-  try { return decodeURIComponent(id); } catch { return id; }
+  const id = text.match(/^(?:https?:\/\/)?[^/]+\/award\/([^?#]+?)\/?(?:[?#].*)?$/i)?.[1];
+  if (!id) return text.toUpperCase();
+  try { return decodeURIComponent(id).toUpperCase(); } catch { return id.toUpperCase(); }
 };
+
+// "a", "b", "c" and 4 more
+const quoted = (list, max = 5) => list.slice(0, max).map((x) => `"${x.slice(0, 40)}"`).join(', ') + (list.length > max ? ` and ${list.length - max} more` : '');
 
 // Returns the rows. Two extra properties on the array:
 //   notices    sentences the user has to see: something in the input had no effect
@@ -80,20 +85,27 @@ const excludeKey = (value) => {
 //              rows are the first ones in the order of the search up to that point.
 export async function run(input = {}, { pause = wait } = {}) {
   const daysBack = Math.min(Math.max(Number(input.daysBack ?? 30) || 30, 1), 3650);
-  const allKeywords = Array.isArray(input.keywords)
-    ? [...new Set(input.keywords.map((k) => String(k).trim()).filter(Boolean))]
-    : [];
-  const keywords = allKeywords.filter((k) => k.length >= MIN_KEYWORD_LENGTH).slice(0, 10);
+  const { keywords: given, notices } = readKeywords(input.keywords, 'every award of the period');
+  const allKeywords = [...new Set(given)];
+  const usable = allKeywords.filter((k) => k.length >= MIN_KEYWORD_LENGTH);
+  const keywords = usable.slice(0, MAX_KEYWORDS);
   const limit = Math.min(Math.max(Number(input.limit ?? 50) || 50, 1), 1000);
   const minAmount = Math.max(Number(input.minAmount ?? 0) || 0, 0);
 
-  const notices = [];
   const short = allKeywords.filter((k) => k.length < MIN_KEYWORD_LENGTH);
   if (short.length) {
     const text = `USAspending needs keywords of at least ${MIN_KEYWORD_LENGTH} characters: ${short.map((k) => `"${k}"`).join(', ')}`;
     // Going on without any keyword would return, and charge for, all awards.
     if (!keywords.length) throw new Error(`${text}. Write the term out, for example "artificial intelligence" instead of "AI".`);
     notices.push(`${text} was not searched.`);
+  }
+  if (usable.length > MAX_KEYWORDS) {
+    notices.push(`Searched the first ${MAX_KEYWORDS} of ${usable.length} keywords. Not searched: ${quoted(usable.slice(MAX_KEYWORDS))}. Put them in another search.`);
+  }
+  // An empty text field means "any company". One with only spaces or marks in it is a mistake.
+  const recipient = String(input.recipient ?? '').trim();
+  if (input.recipient && !/[\p{L}\p{N}]/u.test(recipient)) {
+    throw new Error('recipient has no letter or digit. Nothing was searched. Enter a company name, or leave recipient out to get awards of every company.');
   }
 
   const end = new Date();
@@ -105,12 +117,14 @@ export async function run(input = {}, { pause = wait } = {}) {
   if (agency?.notice) notices.push(agency.notice);
   const payer = input.fundingAgency ? findAgency(input.fundingAgency, 'funding') : null;
   if (payer?.notice) notices.push(payer.notice);
+  // Signs only a small part of what it pays for: the rows alone would not show that most are missing.
+  if (agency?.hint && !payer) notices.push(agency.hint);
   // The delay belongs to the agency that signs. What others sign for Defense is not late.
   if ((agency ?? payer)?.isDefense && daysBack < DEFENSE_WINDOW_DAYS) {
     const missing = daysBack <= DEFENSE_DELAY_DAYS
       ? `almost none of the last ${daysBack} days are there yet`
       : `almost none after ${iso(daysAgo(DEFENSE_DELAY_DAYS))} are there yet`;
-    notices.push(`USAspending shows ${agency ? 'Department of Defense contracts' : 'contracts signed by the Department of Defense'} about ${DEFENSE_DELAY_DAYS} days after they are signed: ${missing}. Set daysBack to ${DEFENSE_WINDOW_DAYS} or more.`);
+    notices.push(`USAspending shows ${agency ? 'Department of Defense contracts' : 'contracts signed by the Department of Defense'} about ${DEFENSE_DELAY_DAYS} days after they are signed: ${missing}. Set days to ${DEFENSE_WINDOW_DAYS} or more.`);
   }
 
   const filters = {
@@ -129,7 +143,7 @@ export async function run(input = {}, { pause = wait } = {}) {
   if (keywords.length) filters.keywords = keywords;
   if (minAmount > 0) filters.award_amounts = [{ lower_bound: minAmount }];
   if (agency || payer) filters.agencies = [...(agency?.filters ?? []), ...(payer?.filters ?? [])];
-  if (input.recipient) filters.recipient_search_text = [String(input.recipient)];
+  if (recipient) filters.recipient_search_text = [recipient];
 
   const excludeIds = (Array.isArray(input.excludeIds) ? input.excludeIds : []).filter((x) => String(x ?? '').trim());
   const exclude = new Set(excludeIds.map(excludeKey));
@@ -159,13 +173,13 @@ export async function run(input = {}, { pause = wait } = {}) {
       const id = key ?? JSON.stringify(r);
       if (seen.has(id)) continue;
       seen.add(id);
-      if (!(key && exclude.has(key))) results.push(r);
+      if (!(key && exclude.has(key.toUpperCase()))) results.push(r);
     }
     more = results.length > limit || rows.length === PAGE_SIZE;
     if (rows.length < PAGE_SIZE) break;
   }
-  if (newAwardsOnly && more && !readError) {
-    notices.push(`More awards may match. These are the ones signed last${results.length < limit ? ', among the 5,000 that a run can read' : ''}. Narrow the search${limit < 1000 ? ' or raise limit' : ''} to get the others.`);
+  if (more && !readError) {
+    notices.push(`More awards may match. These are the ${newAwardsOnly ? 'ones signed last' : 'largest'}${results.length < limit ? ', among the 5,000 that a run can read' : ''}. Narrow the search${limit < 50 ? ' or raise limit' : ''} to get the others.`);
   }
   if (agency && !agency.known && !seen.size && !readError) {
     const hint = agency.suggestion ? `Did you mean "${agency.suggestion}"?` : 'USAspending needs the official name written out, for example "Department of Energy" or "Department of the Army".';

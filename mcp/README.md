@@ -42,7 +42,7 @@ Short names work best. "peanut butter" finds recalls that a full listing title m
 
 ## Run it
 
-**One file, no setup.** In a client that opens MCP bundles, such as Claude Desktop, download `us-public-data-alerts-0.3.5.mcpb` from the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.5) and open it. `node scripts/build-mcpb.mjs` builds the same file from this repository, byte for byte, and prints its SHA-256.
+**One file, no setup.** In a client that opens MCP bundles, such as Claude Desktop, download `us-public-data-alerts-0.3.6.mcpb` from the [release page](https://github.com/woozi3747-ctrl/us-public-data-alerts-starter/releases/tag/mcp-0.3.6) and open it. `node scripts/build-mcpb.mjs` builds the same file from this repository, byte for byte, and prints its SHA-256.
 
 **From this repository.** On your own computer (Node.js 20 or later, no dependencies):
 
@@ -79,16 +79,28 @@ docker run --rm -e PORT=8080 -p 8080:8080 us-public-data-alerts-mcp   # HTTP
 - **"No match" does not mean "safe".** It covers only the sources and days in the answer. Many recalls list no UPC. Meat and poultry recalls (USDA) are not included.
 - **FDA data is updated weekly.** openFDA says not to use this data to issue alerts to the public or to track the lifecycle of a recall. See [fda.gov/safety/recalls](https://www.fda.gov/safety/recalls-market-withdrawals-safety-alerts) for current notices.
 - **Vehicle results cover a model, not one car.** Check a VIN at [nhtsa.gov/recalls](https://www.nhtsa.gov/recalls). The server leaves half a second between requests to NHTSA. Do not use it for bulk lookups.
-- **NHTSA files some recalls only under another name of the vehicle.** One battery recall of the 2020 Ford Escape is under "ESCAPE PHEV", not under "ESCAPE". A brake recall of plug-in Volvos (25V392) is under "XC90PHEV" or "XC90 PHEV", not under "XC90". For the same reason NHTSA can return nothing for "camry" and six recalls for "CAMRY HYBRID". The server looks for hybrid and plug-in names and names those with recalls of their own in `note` or `not_checked`. It does not add them to the list, because they can be another vehicle. It works the other way round too: for the 2025 "GRAND CHEROKEE 4XE" the note gives the recalls that NHTSA has only under "GRAND CHEROKEE". It does not know every name.
+- **NHTSA files some recalls only under another name of the vehicle.** One battery recall of the 2020 Ford Escape is under "ESCAPE PHEV", not under "ESCAPE". For the 2022 Volvo XC90 plug-in, brake recall 25V392 is under "XC90PHEV", not under "XC90". For the same reason NHTSA can return nothing for "camry" and six recalls for "CAMRY HYBRID". The server looks for hybrid and plug-in names and names those with recalls of their own in `note` or `not_checked`. It does not add them to the list, because they can be another vehicle. It works the other way round too: for the 2025 "GRAND CHEROKEE 4XE" the note gives the recalls that NHTSA has only under "GRAND CHEROKEE". It does not know every name.
 - **Mercedes-Benz recalls are filed under the model with its number, in two spellings.** For 2022, "GLE350" and "GLE 350" have different recalls. The server reads both and puts them in one list. For "GLE" or "C-Class" NHTSA returns nothing, and the server names the numbered models that have recalls. The same goes for the BMW 3 and 5 Series ("330I").
 - **Federal Register results are not legal notice.** Use the official edition on [govinfo.gov](https://www.govinfo.gov/app/collection/fr).
 - **Contract data is late.** Defense contracts appear about 90 days after signing.
+- **Some agencies pay for contracts that another office signs.** CISA, OSHA, FinCEN, DCAA and NRCS are examples. With `agency` you get none of these contracts, and the note says what to do. Use `funding_agency`.
 
 ## Data and privacy
 
 The server sends the search period, vehicle names, Federal Register terms and contract filters to the government API that answers them. Product names for `check_products` and the recall searches are compared on the server and are not sent on. The server writes no log of your searches. It keeps answers from the government APIs in memory for up to 15 minutes.
 
 Data provided by the U.S. Food and Drug Administration (https://open.fda.gov). Other sources: [CPSC](https://www.cpsc.gov/Recalls/CPSC-Recalls-Application-Program-Interface-API-Information), [NHTSA](https://www.nhtsa.gov/nhtsa-datasets-and-apis), [FederalRegister.gov](https://www.federalregister.gov) and [USAspending.gov](https://www.usaspending.gov). This is an independent tool. It is not affiliated with, approved by or endorsed by any of these agencies.
+
+## Changes in version 0.3.6
+
+All in `search_federal_contracts`:
+
+- `funding_agency` knows 29 more agencies by their short name, among them CISA, FinCEN, DCAA, NTIS, ACL and AAFES. Up to 0.3.5 "CISA" gave no results, and only the full official name worked.
+- As `agency`, the Food and Nutrition Service, NTIA, the Administration for Children and Families and AHRQ give only the contracts they sign, which are a small part. The note now says so.
+- Corrected: some notes gave advice with input names that this server does not have ("set fundingAgency", "Set daysBack"). They now name `funding_agency` and `days`.
+- Corrected: a search word without a letter or a digit, such as "---", was sent to USAspending as it was. Now nothing is searched if there is no other word, and the answer says why.
+- With the highest `limit` of 50, the note no longer says to raise it.
+- The tools, their inputs and the shape of the answers are the same.
 
 ## Changes in version 0.3.5
 
@@ -107,7 +119,7 @@ All in `check_vehicle_recalls`:
 
 All in `check_vehicle_recalls`:
 
-- For the Volvo S60, S90, V60, V90, XC60, XC90, C40 and XC40, the server also looks under the plug-in and electric names, which NHTSA writes with or without a space ("XC90PHEV", "XC90 PHEV", "XC40BEV"). The brake recall 25V392 is filed only under such names. "XC90 T8" and "XC90 Recharge" lead there too.
+- For the Volvo S60, S90, V60, V90, XC60, XC90, C40 and XC40, the server also looks under the plug-in and electric names, which NHTSA writes with or without a space ("XC90PHEV", "XC90 PHEV", "XC40BEV"). For the 2022 XC90, brake recall 25V392 is filed only under such a name. "XC90 T8" and "XC90 Recharge" lead there too.
 - For the Ford Fusion it also looks under "FUSION ENERGI".
 - The tools, their inputs and the shape of the answers are the same.
 

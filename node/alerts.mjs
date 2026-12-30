@@ -132,9 +132,14 @@ async function* fda(opts, today) {
   }
 }
 
+// CPSC reports a fault with HTTP 200 and one record (seen December 30, 2026). Read as a recall, it looks like "no recalls".
+const cpscFault = (rows) => !Array.isArray(rows) || rows.some((r) => /^\s*error\b.*\brecalls?\b/i.test(r?.Title ?? ''))
+  || (rows.length > 0 && rows.every((r) => !(r?.RecallNumber || r?.RecallID)));
+
 async function* cpsc(opts, today) {
   const rows = await getJson('https://www.saferproducts.gov/RestWebServices/Recall?format=json'
     + `&LastPublishDateStart=${iso(daysBefore(today, opts.days))}&LastPublishDateEnd=${iso(today)}`);
+  if (cpscFault(rows)) throw new ApiError(null, 'CPSC answered with an error instead of recalls. This does not mean that there are none. Try again later.');
   const stamp = (r) => String(r.LastPublishDate);
   rows.sort((a, b) => (stamp(a) < stamp(b) ? 1 : stamp(a) > stamp(b) ? -1 : 0));
   for (const r of rows) {

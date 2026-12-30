@@ -42,6 +42,10 @@ const cases = [
   ['search_federal_register', { types: ['Rule'], days: 14, limit: 3 }, (d) => d.returned > 0 && d.results.every((x) => x.type === 'Rule') && d.results[0].url.startsWith('https://www.federalregister.gov/')],
   ['search_federal_register', { terms: ['tariff', 'whistleblower'], days: 90, limit: 3 }, (d) => d.returned > 0],
   ['search_federal_contracts', { agency: 'NASA', days: 60, limit: 3 }, (d) => d.returned > 0 && d.results.every((x) => x.awarding_agency === 'National Aeronautics and Space Administration' && ISO.test(x.signed))],
+  // CISA pays, other offices sign. "agency" gives nothing and the way to get them. New in 0.3.6 (counted 273 in 365 days on 2026-12-30).
+  ['search_federal_contracts', { funding_agency: 'CISA', days: 365, limit: 50 }, (d) => d.returned === 50 && d.note.includes('read as "Cybersecurity and Infrastructure Security Agency"') && d.results.every((x) => ISO.test(x.signed) && x.awarding_sub_agency !== 'Cybersecurity and Infrastructure Security Agency')],
+  ['search_federal_contracts', { funding_agency: 'FinCEN', days: 365, limit: 3 }, (d) => d.returned > 0 && d.note.includes('Financial Crime Enforcement Network')],
+  ['search_federal_contracts', { agency: 'CISA', days: 365, limit: 3 }, (d) => d.returned === 0 && d.note.includes('set funding_agency to "Cybersecurity and Infrastructure Security Agency"')],
 ];
 let failed = 0;
 for (const [i, [name, args, good]] of cases.entries()) {
@@ -49,7 +53,7 @@ for (const [i, [name, args, good]] of cases.entries()) {
   let r; let pass = false;
   try { r = (await ask({ jsonrpc: '2.0', id: i + 1, method: 'tools/call', params: { name, arguments: args } })).result; pass = r?.isError === false && Boolean(good(r.structuredContent)); } catch (e) { r ??= { isError: true, content: [{ text: e.message }] }; }
   if (!pass) failed += 1;
-  console.log(`${pass ? 'PASS' : 'FAIL'} ${((Date.now() - started) / 1000).toFixed(1)}s ${name} ${JSON.stringify(args)} ${r?.isError ? r.content[0].text : `returned=${r?.structuredContent?.returned} total=${r?.structuredContent?.total}`}`);
+  console.log(`${pass ? 'PASS' : 'FAIL'} ${((Date.now() - started) / 1000).toFixed(1)}s ${name} ${JSON.stringify(args)} ${r?.isError ? r.content[0].text : `returned=${r?.structuredContent?.returned} total=${r?.structuredContent?.total}${r?.structuredContent?.note.includes('complete list was read') ? ' (the search by date of CPSC failed, complete list used)' : ''}`}`);
 }
 console.log(failed ? `${failed} FAILED` : 'ALL PASS');
 process.exitCode = failed ? 1 : 0;

@@ -1,5 +1,6 @@
 // Reads the recall lists from the two agencies. A list counts as read only when it is complete:
 // anything else throws, so that a fault is never reported as "no recall".
+import { FAULT, isFault } from '../cpsc/cpsc-record.js';
 import { hasKey, rowId } from '../fda/save.js';
 
 const DAY = 86_400_000;
@@ -26,10 +27,12 @@ async function getJson(url, name, { fetchImpl, sleep, timeoutMs }) {
       const text = await res.text();
       let body = null;
       try { body = JSON.parse(text); } catch { /* handled below */ }
-      if (res.ok && body !== null) return body;
+      // CPSC reports a fault with HTTP 200 and one record. It is asked again, like any other fault.
+      const fault = res.ok && Array.isArray(body) && isFault(body);
+      if (res.ok && body !== null && !fault) return body;
       // openFDA answers "no matches" with a 404 and this code. Any other 404 is a fault.
       if (res.status === 404 && body?.error?.code === 'NOT_FOUND') return { results: [], meta: { results: { total: 0 } } };
-      problem = res.ok ? `${name} sent a page that is not data` : `${name} answered with error ${res.status}`;
+      problem = fault ? FAULT : res.ok ? `${name} sent a page that is not data` : `${name} answered with error ${res.status}`;
       if (res.status >= 400 && res.status < 500 && ![404, 408, 429].includes(res.status)) break;
     } catch (e) {
       problem = e?.name === 'TimeoutError' ? `${name} did not answer in time` : `could not reach ${name}`;

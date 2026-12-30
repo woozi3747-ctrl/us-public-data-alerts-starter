@@ -143,10 +143,23 @@ def fda(opts, today):
             return
 
 
+def cpsc_fault(rows):
+    """CPSC reports a fault with HTTP 200 and one record (seen December 30, 2026). Read as a recall,
+    it looks like "no recalls"."""
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return True
+    if any(re.match(r"\s*error\b.*\brecalls?\b", str(r.get("Title") or ""), re.I) for r in rows):
+        return True
+    return bool(rows) and not any(r.get("RecallNumber") or r.get("RecallID") for r in rows)
+
+
 def cpsc(opts, today):
     start = today - dt.timedelta(days=opts["days"])
     rows = get_json("https://www.saferproducts.gov/RestWebServices/Recall?format=json"
                     f"&LastPublishDateStart={start}&LastPublishDateEnd={today}")
+    if cpsc_fault(rows):
+        raise ApiError(None, "CPSC answered with an error instead of recalls. This does not mean that there are none. "
+                             "Try again later.")
     rows.sort(key=lambda r: str(r.get("LastPublishDate")), reverse=True)
     for r in rows:
         products = names(r.get("Products"))

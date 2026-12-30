@@ -36,6 +36,10 @@ Docs: https://www.cpsc.gov/Recalls/CPSC-Recalls-Application-Program-Interface-AP
   have already seen is not shown again after an edit.
 - **UPCs sit in their own `ProductUPCs` list**, not inside each product, and many
   recalls list none. A missing UPC does not mean "not recalled".
+- **A fault can come with HTTP 200** (*observed*, December 30, 2026). The search by date
+  answered with a list of one record, titled "Error retrieving Recalls: The underlying
+  provider failed on Open." The scripts stop with exit code 1 and leave the `--state`
+  file as it is. The list without dates still worked at that time.
 
 ## NHTSA vehicle recalls
 
@@ -73,4 +77,6 @@ Docs: https://github.com/fedspendingtransparency/usaspending-api/blob/master/usa
   code sends `"date_type": "new_awards_only"`. See the time period section of
   https://github.com/fedspendingtransparency/usaspending-api/blob/master/usaspending_api/api_contracts/search_filters.md
 - **Agencies report with a delay**, so the most recent weeks are incomplete.
+- **Parts of departments can pay without signing** (*observed*). CISA has no contracts as the
+  awarding agency and 273 in a year as the funding agency (December 2026).
 - The code reads at most 5,000 awards per run.

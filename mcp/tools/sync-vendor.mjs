@@ -14,7 +14,7 @@ const FILES = {
   fda: [`${LIST}/vendor/fda`, ['main.js', 'match.js', 'compounds.js', 'save.js', 'names.js']],
   products: [`${LIST}/src`, ['main.js', 'apart.js', 'brand.js', 'company.js', 'index-terms.js', 'products.js', 'sources.js']],
   vehicle: ['vehicle-recall-lookup/src', ['main.js', 'names.js', 'save.js']],
-  contracts: ['federal-contract-award-alert/src', ['main.js', 'agencies.js']],
+  contracts: ['federal-contract-award-alert/src', ['main.js', 'agencies.js', 'keywords.js']],
 };
 // Every request goes through src/net.mjs (time limit, cache, pause between requests).
 export const HEAD = "import { fetch } from '../../src/net.mjs'; // added by tools/sync-vendor.mjs\n";
@@ -31,6 +31,20 @@ const EDITS = {
     // NHTSA has this make as MERCEDES-BENZ only (all names of the measured 31 models), so no other writing of it is asked for.
     ["[['mercedes', 'MERCEDES-BENZ'],", "[['mercedes', 'MERCEDES-BENZ'], ['mercedes benz', 'MERCEDES-BENZ'], ['mercedesbenz', 'MERCEDES-BENZ'],", 'names.js'],
     ['...spellings(v.make).map((make)', "...(core(v.make) === 'mercedesbenz' ? [] : spellings(v.make)).map((make)", 'names.js'],
+  ],
+  // The advice in the notes has to name the inputs of this server. With the names of the published tool (fundingAgency, daysBack)
+  // a client that follows the advice gets "unknown field". A field without a value is left out here, not empty.
+  contracts: [
+    ['Set daysBack to', 'Set days to'],
+    ['limit < 1000 ?', 'limit < 50 ?'],
+    ['Put them in another run.', 'Put them in another search.'],
+    ['or leave the field empty to get awards of every company.', 'or leave recipient out to get awards of every company.'],
+    ['Leave agency empty and set fundingAgency to', 'Leave agency out and set funding_agency to', 'agencies.js'],
+    ['leave agency empty and set fundingAgency to', 'leave agency out and set funding_agency to', 'agencies.js'],
+    ['Leave fundingAgency empty.', 'Leave funding_agency out.', 'agencies.js'],
+    ['See ${type}Agency in each row.', "${type === 'awarding' ? 'See awarding_agency in each result.' : 'Open the url of a result to see which one pays.'}", 'agencies.js'],
+    ['keywords has only empty entries', 'terms has only empty entries', 'keywords.js'],
+    ['Enter a keyword, or remove the entries to get ${everything}.', 'Enter a word of 3 letters or more, or leave terms out.', 'keywords.js'],
   ],
   products: [
     [/^\/\/ The Korean names .*\n/m, ''],

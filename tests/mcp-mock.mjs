@@ -38,9 +38,14 @@ const CARS = {
 const MODELS = { 'ford|2020': ['ESCAPE', 'ESCAPE HEV', 'ESCAPE PHEV', 'F-150'], 'toyota|2025': ['CAMRY HYBRID', 'COROLLA'], 'jeep|2021': ['WRANGLER', 'WRANGLER UNLIMITED'] };
 const veh = (c, d, m) => ({ Make: 'HONDA', Model: m.toUpperCase(), ModelYear: '2020', NHTSACampaignNumber: c, ReportReceivedDate: d, Component: 'TEST', Summary: 'S', Consequence: 'C', Remedy: 'R', parkIt: false, parkOutSide: true });
 
+// The title is the one seen on December 30, 2026. The other fields are assumed: all empty.
+export const CPSC_FAULT = { RecallID: 0, RecallNumber: null, RecallDate: null, Description: null, URL: null, Title: 'Error retrieving Recalls: The underlying provider failed on Open.', ConsumerContact: null, LastPublishDate: null, Products: null, Inconjunctions: null, Images: null, Injuries: null, Manufacturers: null, Retailers: null, Importers: null, Distributors: null, ManufacturerCountries: null, ProductUPCs: null, Hazards: null, Remedies: null, RemedyOptions: null };
+// Old recalls that make the list as long as the real one.
+export const longList = (rows = DATA.cpsc) => [...rows, ...Array.from({ length: 10_000 }, (_, i) => ({ RecallID: 1000 + i, RecallNumber: `80${i}`, RecallDate: '1988-01-01T00:00:00', LastPublishDate: '1999-01-01T00:00:00', Title: 'Old Heaters Recalled', Description: '', URL: 'https://www.cpsc.gov/Recalls/80', Products: [{ Name: 'Heaters' }] }))];
+
 export function startMock() {
   const seen = [];
-  const state = { down: new Set(), html: new Set(), slow: new Set(), empty: new Set(), noModels: new Set(), missing: 0 }; // hosts
+  const state = { down: new Set(), html: new Set(), slow: new Set(), empty: new Set(), noModels: new Set(), cpscFault: new Set(), cpscAll: new Set(), missing: 0 }; // hosts
   const server = http.createServer(async (req, res) => {
     const chunks = []; for await (const c of req) chunks.push(c);
     const u = new URL(req.url, 'http://x');
@@ -55,6 +60,11 @@ export function startMock() {
     const q = (k) => u.searchParams.get(k);
     if (state.empty.has(host)) return host === 'api.fda.gov' ? send(404, { error: { code: 'NOT_FOUND' } }) : send(200, []);
     if (host === 'www.saferproducts.gov') {
+      if (!u.search.includes('Date')) { // the complete list. cpscAll holds the lists that it can answer with
+        const [all] = state.cpscAll;
+        return send(200, all ?? []);
+      }
+      if (state.cpscFault.has(host)) return send(200, [CPSC_FAULT]);
       const field = q('RecallDateStart') ? 'RecallDate' : 'LastPublishDate';
       const [a, b] = [q(`${field}Start`), q(`${field}End`)];
       return send(200, DATA.cpsc.filter((r) => r[field].slice(0, 10) >= a && r[field].slice(0, 10) <= b));
@@ -90,6 +100,7 @@ export function startMock() {
       const { filters, fields } = body;
       if ((filters.keywords ?? []).includes('nomatch')) return send(200, { results: [] });
       const row = { 'Award ID': '0001', 'Recipient Name': 'EXAMPLE INC', 'Award Amount': 250000.5, 'Awarding Agency': 'Department of Energy', 'Awarding Sub Agency': 'Department of Energy', 'Start Date': ago(4), 'End Date': null, 'Base Obligation Date': ago(4), Description: 'TEST', generated_internal_id: 'CONT_AWD_1' };
+      if ((filters.keywords ?? []).includes('many')) return send(200, { results: Array.from({ length: 100 }, (_, i) => ({ ...row, generated_internal_id: `CONT_AWD_P${body.page}_${i}` })) });
       return send(200, { results: [row, { ...row, generated_internal_id: 'CONT_AWD_2' }].map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => fields.includes(k)))) });
     }
     return send(404, {});

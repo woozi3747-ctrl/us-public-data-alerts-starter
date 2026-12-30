@@ -6,13 +6,16 @@ import { handleMessage, PROTOCOLS, SERVER, INSTRUCTIONS } from '../mcp/src/core.
 import { TOOLS, isoDate, OPENFDA_CREDIT } from '../mcp/src/tools.mjs';
 import { configure, resetNet } from '../mcp/src/net.mjs';
 import { handleRequest } from '../mcp/src/endpoint.mjs';
-import { startMock } from './mcp-mock.mjs';
+import { AGENCIES, findAgency } from '../mcp/vendor/contracts/agencies.js';
+import { resetLists } from '../mcp/src/lists.mjs';
+import { isFault } from '../mcp/vendor/cpsc/cpsc-record.js';
+import { CPSC_FAULT, DATA, longList, startMock } from './mcp-mock.mjs';
 
 let mock;
 before(async () => { mock = await startMock(); });
 after(() => mock.close());
 const use = (extra = {}) => configure({ upstream: mock.url, sleep: async () => {}, fdaKey: null, ...extra });
-beforeEach(() => { resetNet(); use(); mock.seen.length = 0; for (const s of Object.values(mock.state)) s.clear?.(); mock.state.missing = 0; });
+beforeEach(() => { resetNet(); resetLists(); use(); mock.seen.length = 0; for (const s of Object.values(mock.state)) s.clear?.(); mock.state.missing = 0; });
 const rpc = (method, params, id = 1) => handleMessage({ jsonrpc: '2.0', id, method, params });
 const call = async (name, args) => (await rpc('tools/call', { name, arguments: args })).result;
 const good = async (name, args) => { const r = await call(name, args); assert.equal(r.isError, false, r.content[0].text); assert.deepEqual(JSON.parse(r.content[0].text), r.structuredContent); return r.structuredContent; };
@@ -365,12 +368,13 @@ test('NHTSA gets at most one request per half second, other sources do not wait'
   await good('search_consumer_product_recalls', {}); assert.equal(waits.length, 6);
 });
 test('answers are kept for 15 minutes, faults are not kept', async () => {
+  const dated = () => mock.seen.filter((r) => r.raw.includes('Date')).length; // the search by date, not the complete list after a fault
   let clock = 0; use({ now: () => clock });
   mock.state.down.add('www.saferproducts.gov'); await bad('search_consumer_product_recalls', {}); mock.state.down.clear();
   await good('search_consumer_product_recalls', {}); await good('search_consumer_product_recalls', { match: ['toy'] });
-  assert.equal(mock.seen.length, 2);
-  clock += 14 * 60_000; await good('search_consumer_product_recalls', {}); assert.equal(mock.seen.length, 2);
-  clock += 60_000; await good('search_consumer_product_recalls', {}); assert.equal(mock.seen.length, 3);
+  assert.equal(dated(), 2);
+  clock += 14 * 60_000; await good('search_consumer_product_recalls', {}); assert.equal(dated(), 2);
+  clock += 60_000; await good('search_consumer_product_recalls', {}); assert.equal(dated(), 3);
 });
 test('a refusal by another source is not kept', async () => {
   let n = 0; use({ fetchImpl: async () => { n += 1; return new Response('{}', { status: 400 }); } });
@@ -395,6 +399,54 @@ test('contracts: new awards only, abbreviations, Defense delay, short words', as
   await bad('search_federal_contracts', { terms: ['AI'] }, /at least 3 characters/);
   await bad('search_federal_contracts', {}, /at least one of/);
 });
+// Short names of agencies that pay for contracts and let others sign them. New in 0.3.6; the names were checked against the real API on 2026-12-30.
+const PAY_ONLY = {
+  CISA: 'Cybersecurity and Infrastructure Security Agency', 'S&T': 'Office of the Under Secretary for Science and Technology', CWMD: 'Countering Weapons of Mass Destruction', 'I&A': 'Office of Intelligence and Analysis', 'DHS Management Directorate': 'Office of the Under Secretary for Management',
+  ITA: 'International Trade Administration', BIS: 'Bureau of Industry and Security', BEA: 'Bureau of Economic Analysis', EDA: 'Economic Development Administration', NTIS: 'National Technical Information Service', MBDA: 'Minority Business Development Agency',
+  FinCEN: 'Financial Crime Enforcement Network', TTB: 'Alcohol and Tobacco Tax and Trade Bureau', TIGTA: 'Office of the Inspector General for Tax Administration', 'CDFI Fund': 'Community Development Financial Institutions Fund',
+  ACL: 'Administration for Community Living', ASPE: 'Office of Assistant Secretary for Planning and Evaluation', OMHA: 'Office of Medicare Hearings and Appeals', NIGC: 'National Indian Gaming Commission', 'Office of Insular Affairs': 'Insular Affairs', CUPCAO: 'Central Utah Project Completion Act Office',
+  DCAA: 'Defense Contract Audit Agency', DSCA: 'Defense Security Cooperation Agency', PFPA: 'Pentagon Force Protection Agency', DPAA: 'Defense Prisoner of War/Missing Personnel Office', JCS: 'Organization of the Joint Chiefs of Staff', AAFES: 'Army/Air Force Exchange Service', OLDCC: 'Office of Local Defense Community Cooperation', CAAF: 'U.S. Court of Appeals for the Armed Forces',
+};
+test('contracts: 29 more agencies are found by their short name as funding_agency', async () => {
+  assert.equal(Object.keys(PAY_ONLY).length, 29);
+  for (const [short, name] of Object.entries(PAY_ONLY)) {
+    mock.seen.length = 0; resetNet(); use();
+    const { note } = await good('search_federal_contracts', { funding_agency: short });
+    assert.deepEqual(mock.seen[0].body.filters.agencies, [{ type: 'funding', tier: 'subtier', name }], short);
+    assert.ok(note.includes(`Agency "${short}" was read as "${name}".`), note);
+  }
+});
+test('contracts: the advice in a note can be followed with the inputs of this server', async () => {
+  const names = [...AGENCIES.map((a) => a.name), ...Object.keys(PAY_ONLY), 'Office of Inspector General', 'Office of the Secretary', 'NNSA', 'VHA', 'IES', 'NTIA', 'OSHA', 'NRCS', 'usace', 'Departmnt of Energy'];
+  for (const name of new Set(names)) for (const type of ['awarding', 'funding']) {
+    const a = findAgency(name, type); const text = [a.notice, a.hint].join(' ');
+    assert.doesNotMatch(text, /[a-z]Agency\b|daysBack|excludeIds|awardId|empty/, `${type} ${name}`);
+  }
+  const inputs = Object.keys(TOOLS.find((t) => t.name === 'search_federal_contracts').inputSchema.properties);
+  for (const [agency, name] of [['CISA', PAY_ONLY.CISA], ['OSHA', 'Occupational Safety and Health Administration'], ['NTIA', 'National Telecommunications and Information Administration']]) {
+    const { note } = await good('search_federal_contracts', { agency });
+    const [, field, value] = note.match(/[Ll]eave agency out and set (\w+) to "([^"]+)"/); assert.ok(inputs.includes(field)); assert.equal(value, name);
+    mock.seen.length = 0; resetNet(); use(); await good('search_federal_contracts', { [field]: value });
+    assert.deepEqual(mock.seen[0].body.filters.agencies, [{ type: 'funding', tier: 'subtier', name }]);
+  }
+  for (const args of [{ agency: 'Department of Defense' }, { funding_agency: 'DCAA' }]) {
+    const [, field, n] = (await good('search_federal_contracts', args)).note.match(/Set (\w+) to (\d+) or more/); assert.ok(inputs.includes(field)); await good('search_federal_contracts', { ...args, [field]: Number(n) });
+  }
+  assert.match((await good('search_federal_contracts', { agency: 'Office of Inspector General' })).note, /See awarding_agency in each result/);
+  assert.match((await good('search_federal_contracts', { funding_agency: 'Office of Inspector General' })).note, /Open the url of a result to see which one pays/);
+  assert.match((await good('search_federal_contracts', { funding_agency: 'NNSA' })).note, /Leave funding_agency out\. Set agency to "Department of Energy" with the keyword "89233"/);
+  // Asking for both is no reason for the hint.
+  assert.doesNotMatch((await good('search_federal_contracts', { agency: 'NTIA', funding_agency: 'NTIA' })).note, /signs only a small part/);
+});
+test('contracts: "raise limit" only where it can be raised, and words without a letter', async () => {
+  assert.match((await good('search_federal_contracts', { terms: ['many'], limit: 10 })).note, /ones signed last\. Narrow the search or raise limit/);
+  const top = await good('search_federal_contracts', { terms: ['many'], limit: 50 }); assert.equal(top.returned, 50); assert.match(top.note, /ones signed last\. Narrow the search to get the others/);
+  mock.seen.length = 0;
+  for (const args of [{ terms: ['---'] }, { terms: ['...', '---'], agency: 'NASA' }]) assert.doesNotMatch(await bad('search_federal_contracts', args, /terms has only empty entries.*Nothing was searched.*leave terms out/), /Try again later/);
+  assert.doesNotMatch(await bad('search_federal_contracts', { recipient: '---' }, /recipient has no letter or digit.*leave recipient out/), /Try again later/);
+  assert.equal(mock.seen.length, 0);
+  assert.match((await good('search_federal_contracts', { terms: ['cyber', '---'] })).note, /Ignored 1 keyword without a letter or a digit/); assert.deepEqual(mock.seen[0].body.filters.keywords, ['cyber']);
+});
 test('faults of a source are errors, never empty lists', async () => {
   const calls = [['search_consumer_product_recalls', {}, 'www.saferproducts.gov'], ['search_fda_recalls', {}, 'api.fda.gov'], ['search_federal_register', {}, 'www.federalregister.gov'], ['search_federal_contracts', { terms: ['cyber'] }, 'api.usaspending.gov'], ['check_vehicle_recalls', { vehicles: [{ make: 'a', model: 'b', year: 2020 }] }, 'api.nhtsa.gov']];
   for (const kind of ['down', 'html']) for (const [name, args, host] of calls) {
@@ -411,10 +463,65 @@ test('faults of a source are errors, never empty lists', async () => {
   await bad('search_consumer_product_recalls', {}, /CPSC did not answer in time/);
 });
 test('a connection that breaks is tried once more, a time limit is not', async () => {
-  let n = 0; const flaky = (times, error) => use({ fetchImpl: async (...a) => { n += 1; if (n <= times) throw error; return fetch(...a); } });
+  // Only the search by date is counted. The complete list, which is read when it fails, is empty here.
+  let n = 0; const flaky = (times, error) => use({ fetchImpl: async (...a) => { if (!String(a[0]).includes('Date')) return fetch(...a); n += 1; if (n <= times) throw error; return fetch(...a); } });
   flaky(1, new TypeError('fetch failed')); assert.equal((await good('search_consumer_product_recalls', {})).total, 2); assert.equal(n, 2);
   n = 0; resetNet(); flaky(2, new TypeError('fetch failed')); await bad('search_consumer_product_recalls', {}, /Could not reach CPSC/); assert.equal(n, 2);
   n = 0; resetNet(); flaky(1, new DOMException('x', 'TimeoutError')); await bad('search_consumer_product_recalls', {}, /did not answer in time/); assert.equal(n, 1);
+});
+// On December 30, 2026 CPSC answered every search by date with HTTP 200 and one record: "Error retrieving Recalls: ...".
+// Up to 0.3.5 that was "no_match" for every product.
+const HOST = 'www.saferproducts.gov';
+const NOTE = /The search by date of CPSC is failing, so its complete list was read instead\. The newest recall in it is from \d{4}-\d\d-\d\d:/;
+const cpscAsked = () => mock.seen.filter((r) => r.host === HOST).map((r) => (r.raw.includes('Date') ? 'date' : 'all'));
+test('the error record of CPSC is a fault, never a recall and never "no match"', async () => {
+  mock.state.cpscFault.add(HOST);
+  for (const args of [{}, { match: ['heater'] }, { match: ['zzz'] }, { by: 'updated' }]) await bad('search_consumer_product_recalls', args, /CPSC answered with an error instead of recalls\. This is not a "no results" answer/);
+  await bad('check_products', { items: ['zzz'], sources: ['consumer'] }, /Nothing was checked. CPSC answered with an error/);
+  const d = await good('check_products', { items: ['zzz', 'peanut butter'] });
+  assert.deepEqual(d.results.map((r) => r.status), ['not_checked', 'match']);
+  assert.deepEqual(d.not_checked, ['CPSC: CPSC answered with an error instead of recalls.']);
+});
+test('the error record is not kept: the next question asks again', async () => {
+  mock.state.cpscFault.add(HOST); await bad('search_consumer_product_recalls', {});
+  mock.state.cpscFault.clear(); const d = await good('search_consumer_product_recalls', {});
+  assert.equal(d.total, 2); assert.doesNotMatch(d.note, NOTE);
+});
+test('when the search by date fails, the complete list gives the same recalls', async () => {
+  const questions = [['search_consumer_product_recalls', {}], ['search_consumer_product_recalls', { days: 365, limit: 50 }], ['search_consumer_product_recalls', { by: 'updated', limit: 50 }], ['search_consumer_product_recalls', { days: 1 }],
+    ['search_consumer_product_recalls', { days: 365, match: ['heater', 'E Xample sweater'] }], ['check_products', { items: ['heater', 'car seat', 'zzz'], sources: ['consumer'] }], ['check_products', { items: ['heater', 'zzz'], sources: ['consumer', 'food'] }]];
+  const before = []; for (const [n, a] of questions) before.push(await good(n, a));
+  assert.ok(before[0].total > 0 && before[2].results.some((r) => r.recall_number === '99097'));
+  for (const kind of ['cpscFault', 'timeout', 'error']) {
+    resetNet(); resetLists(); mock.state.cpscFault.clear(); mock.state.cpscAll.clear(); mock.state.cpscAll.add(longList([...DATA.cpsc, { ...DATA.cpsc[0], RecallID: 9, RecallNumber: '99999', RecallDate: '2999-01-01T00:00:00', LastPublishDate: '2999-01-01T00:00:00' }])); mock.seen.length = 0;
+    if (kind === 'cpscFault') { use(); mock.state.cpscFault.add(HOST); } else use({ fetchImpl: async (u, o) => { if (/saferproducts.*Date/.test(u)) { if (kind === 'error') return new Response('{}', { status: 500 }); throw new DOMException('x', 'TimeoutError'); } return fetch(u, o); } });
+    for (const [i, [n, a]] of questions.entries()) {
+      const d = await good(n, a); assert.deepEqual([d.total, d.results, d.not_checked], [before[i].total, before[i].results, before[i].not_checked], `${kind} ${n} ${JSON.stringify(a)}`);
+      assert.match(d.note, NOTE); assert.equal(d.note.replace(/ The search by date of CPSC.*?for later ones\./, ''), before[i].note);
+    }
+    assert.equal(cpscAsked().filter((x) => x === 'all').length, 1, 'loaded once'); assert.ok(cpscAsked().filter((x) => x === 'date').length <= 1, 'only the first question tries the search by date');
+  }
+});
+test('the complete list is asked for once by two questions at a time, and again after 15 minutes', async () => {
+  let t = Date.now(); use({ now: () => t }); mock.state.cpscFault.add(HOST); mock.state.cpscAll.add(longList());
+  await Promise.all([good('search_consumer_product_recalls', {}), good('check_products', { items: ['heater'], sources: ['consumer'] })]);
+  assert.equal(cpscAsked().filter((x) => x === 'all').length, 1);
+  mock.seen.length = 0; t += 14 * 60_000; await good('search_consumer_product_recalls', {}); assert.deepEqual(cpscAsked(), []);
+  mock.state.cpscFault.clear(); t += 2 * 60_000; assert.doesNotMatch((await good('search_consumer_product_recalls', {})).note, NOTE); assert.deepEqual(cpscAsked(), ['date']);
+});
+test('a complete list that is short, old or an error is not used', async () => {
+  mock.state.cpscFault.add(HOST);
+  const old = longList(DATA.cpsc.filter((r) => r.RecallID > 3));
+  const future = [...old, { ...DATA.cpsc[0], RecallID: 9, RecallNumber: '99999', RecallDate: '2999-01-01T00:00:00' }];
+  for (const list of [DATA.cpsc, longList().slice(0, 4999), old, future, [CPSC_FAULT], [...longList(), CPSC_FAULT], { x: 1 }]) {
+    resetNet(); resetLists(); use(); mock.state.cpscAll.clear(); mock.state.cpscAll.add(list);
+    await bad('search_consumer_product_recalls', {}, /CPSC answered with an error instead of recalls/);
+  }
+});
+test('what counts as an error record of CPSC', () => {
+  for (const rows of [[CPSC_FAULT], [...DATA.cpsc, CPSC_FAULT], [{ ...CPSC_FAULT, RecallID: 5 }], [{ ...CPSC_FAULT, Title: null }], [{}], [null], [{ ...CPSC_FAULT, Title: 'ERROR: cannot read recalls' }]]) assert.equal(isFault(rows), true, JSON.stringify(rows).slice(0, 90));
+  const real = DATA.cpsc[0];
+  for (const rows of [[], DATA.cpsc, [{ ...real, RecallNumber: null }], [{ ...real, RecallID: null }], [real, { ...real, RecallID: null, RecallNumber: '' }], [{ ...real, Title: 'Terror Toys Recalled' }], [{ ...real, Title: 'Heaters Recalled; Error in Manual' }], [{ ...real, Title: null }]]) assert.equal(isFault(rows), false, JSON.stringify(rows).slice(0, 90));
 });
 test('bad arguments are refused before any request goes out', async () => {
   const v = { make: 'a', model: 'b', year: 2020 };

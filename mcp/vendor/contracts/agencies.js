@@ -8,7 +8,8 @@
 //   PARTS    the same address for 12 other departments (contracts of fiscal year 2026)
 // Veterans Affairs, Education and Housing are not in PARTS: the API lists all their contracts
 // under the name of the department. Their well-known parts are in NOT_LISTED.
-//   PAYERS   the same address with agency_type=funding, for Labor and Agriculture
+//   PAYERS   the same address with agency_type=funding, for 10 departments. For Defense only
+//            definitive contracts could be read (type D), 30 of 32 names
 //
 // A contract has an awarding agency, which signs it, and a funding agency, which pays for it.
 // Every name above can be either. The names in PAYERS only pay.
@@ -247,7 +248,10 @@ OASAM|Office of the Assistant Secretary for Administration and Management`,
 // Parts that never sign a contract themselves: another office does it for them, in Labor always
 // the one of the Assistant Secretary. That office has no number per customer, so the start of
 // an award number does not help. The funding agency does.
-// Left out on purpose: general offices ("Office of the Solicitor"). Their full name still works.
+// Left out on purpose:
+//   - general offices ("Office of the Solicitor"). Their full name still works
+//   - Justice and Transportation: all their parts that pay also sign
+//   - OIA for Insular Affairs, because it can also mean an office of international affairs
 const PAYERS = {
   '1601 Department of Labor': `
 OSHA|Occupational Safety and Health Administration
@@ -274,7 +278,53 @@ ERS|Economic Research Service
 NIFA|National Institute of Food and Agriculture
 RBS,RBCS,Rural Business-Cooperative Service|Rural Business Cooperative Service
 GIPSA|Grain Inspection, Packers and Stockyards Administration`,
+  '013 Department of Commerce': `
+ITA|International Trade Administration
+BIS|Bureau of Industry and Security
+BEA|Bureau of Economic Analysis
+EDA|Economic Development Administration
+NTIS|National Technical Information Service
+MBDA|Minority Business Development Agency`,
+  '014 Department of the Interior': `
+NIGC|National Indian Gaming Commission
+Office of Insular Affairs|Insular Affairs
+CUPCAO|Central Utah Project Completion Act Office`,
+  '020 Department of the Treasury': `
+FinCEN,Financial Crimes Enforcement Network|Financial Crime Enforcement Network
+TTB|Alcohol and Tobacco Tax and Trade Bureau
+TIGTA,Treasury Inspector General for Tax Administration|Office of the Inspector General for Tax Administration
+CDFI Fund|Community Development Financial Institutions Fund`,
+  '070 Department of Homeland Security': `
+CISA|Cybersecurity and Infrastructure Security Agency
+S&T,DHS S&T,Science and Technology Directorate|Office of the Under Secretary for Science and Technology
+CWMD,Countering Weapons of Mass Destruction Office|Countering Weapons of Mass Destruction
+I&A|Office of Intelligence and Analysis
+DHS Management Directorate|Office of the Under Secretary for Management`,
+  '075 Department of Health and Human Services': `
+ACL|Administration for Community Living
+ASPE,Office of the Assistant Secretary for Planning and Evaluation|Office of Assistant Secretary for Planning and Evaluation
+OMHA|Office of Medicare Hearings and Appeals`,
+  '097 Department of Defense': `
+DCAA|Defense Contract Audit Agency
+DSCA|Defense Security Cooperation Agency
+PFPA|Pentagon Force Protection Agency
+DPAA,DPMO,Defense POW/MIA Accounting Agency|Defense Prisoner of War/Missing Personnel Office
+JCS,Joint Chiefs of Staff,Joint Staff|Organization of the Joint Chiefs of Staff
+AAFES,Army and Air Force Exchange Service|Army/Air Force Exchange Service
+OLDCC|Office of Local Defense Community Cooperation
+CAAF|U.S. Court of Appeals for the Armed Forces`,
 };
+
+// Parts that do sign, but only a small share of what they pay for. Contracts of fiscal year
+// 2026, signed and paid: Food and Nutrition Service 115 and 3,330, NTIA 24 and 360, Children
+// and Families 83 and 626, Healthcare Research and Quality 26 and 94. The search stays as it
+// was asked for; the customer is told how to get the rest.
+const MOSTLY_PAY = [
+  'Food and Nutrition Service',
+  'National Telecommunications and Information Administration',
+  'Administration for Children and Families',
+  'Agency for Healthcare Research and Quality',
+];
 
 // Well-known parts that are missing in the answers above: none of their contracts of 2026
 // is under their own name. The search is not moved to the whole department, because that
@@ -373,7 +423,7 @@ for (const line of NOT_LISTED.trim().split('\n')) {
   addPart(names, {
     name, tier: 'subtier', isDefense: false,
     remark: `USAspending does not list recent contracts under the name "${name}". ${look}`,
-    payerRemark: `USAspending lists few or no contracts with "${name}" as the funding agency. Leave fundingAgency empty. ${look.replace('Use ', 'Set agency to ')}`,
+    payerRemark: `USAspending lists few or no contracts with "${name}" as the funding agency. Leave funding_agency out. ${look.replace('Use ', 'Set agency to ')}`,
   });
 }
 export const PAYER_NAMES = [];
@@ -383,10 +433,13 @@ for (const [department, list] of Object.entries(PAYERS)) {
     const [names, name] = line.split('|');
     PAYER_NAMES.push({ name, code, parent });
     addPart(names, {
-      name, tier: 'subtier', isDefense: false,
-      remark: `USAspending does not list recent contracts under the name "${name}": other offices sign them. Leave agency empty and set fundingAgency to "${name}" to get the contracts it pays for.`,
+      name, tier: 'subtier', isDefense: code === '097',
+      remark: `USAspending does not list recent contracts under the name "${name}": other offices sign them. Leave agency out and set funding_agency to "${name}" to get the contracts it pays for.`,
     });
   }
+}
+for (const name of MOSTLY_PAY) {
+  byName.get(plain(name)).hint = `"${name}" signs only a small part of the contracts it pays for. For the others too, leave agency out and set funding_agency to "${name}".`;
 }
 
 // Number of letters to change, add or remove to get from a to b.
@@ -421,6 +474,7 @@ const title = (text) => text.toLowerCase().split(/\s+/)
 //   isDefense  its contracts are published about 90 days late
 //   notice     set when an abbreviation or another name was replaced, or the name has no contracts
 //              or belongs to parts of several departments
+//   hint       set when most of its contracts are signed by others, see MOSTLY_PAY
 //   suggestion for an unknown name: an official name that is spelled almost the same,
 //              or the two names that an abbreviation can stand for
 export function findAgency(text, type = 'awarding') {
@@ -436,6 +490,7 @@ export function findAgency(text, type = 'awarding') {
       known: true,
       isDefense: agency.isDefense,
       notice: remark ?? (named ? null : `Agency "${typed}" was read as "${agency.name}".`),
+      hint: (type === 'awarding' && agency.hint) || null,
       suggestion: null,
     };
   }
@@ -448,7 +503,8 @@ export function findAgency(text, type = 'awarding') {
     filters: names.flatMap((name) => [entry('toptier', name), entry('subtier', name)]),
     known: false,
     isDefense: false,
-    notice: SHARED.some((name) => plain(name) === key) ? `Several departments have a part called "${typed}". See ${type}Agency in each row.` : null,
+    notice: SHARED.some((name) => plain(name) === key) ? `Several departments have a part called "${typed}". ${type === 'awarding' ? 'See awarding_agency in each result.' : 'Open the url of a result to see which one pays.'}` : null,
+    hint: null,
     suggestion: closest(key),
   };
 }

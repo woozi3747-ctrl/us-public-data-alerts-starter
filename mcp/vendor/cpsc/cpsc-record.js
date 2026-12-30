@@ -1,4 +1,4 @@
-// Two faults that CPSC data has had. Seen in the 576 recalls of the 12 months to December 27, 2026.
+// Faults that CPSC data has had. The first two were seen in the 576 recalls of the 12 months to December 27, 2026.
 // 1 address was sent as "https:/www.cpsc.gov/...". 3 records had the title of another recall.
 
 export function link(url) {
@@ -21,3 +21,9 @@ export function foreignTitle(r) {
   const title = new Set(words(r.Title));
   return !(r.Products ?? []).some((p) => words(p.Name).some((w) => !COMMON.has(w) && title.has(w)));
 }
+
+// Seen on December 30, 2026: the search by date answered HTTP 200 with a list of one record, whose title was
+// "Error retrieving Recalls: The underlying provider failed on Open." Read as a recall, it turns a fault into "no match".
+const given = (v) => !['', '0', 'null', 'undefined'].includes(String(v).trim());
+export const isFault = (rows) => rows.some((r) => /^\s*error\b.*\brecalls?\b/i.test(r?.Title ?? '')) || (rows.length > 0 && rows.every((r) => !given(r?.RecallID) && !given(r?.RecallNumber)));
+export const FAULT = 'CPSC answered with an error instead of recalls';

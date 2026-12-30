@@ -100,6 +100,20 @@ class AlertsTest(unittest.TestCase):
             lines = [self.cli(*args)[1].strip() for _ in range(3)]
         self.assertEqual([json.loads(x)["id"] if x else None for x in lines], ["20002", "26003", None])
 
+    def test_error_record_of_cpsc(self):
+        fault = {"RecallID": 0, "RecallNumber": None, "LastPublishDate": None,
+                 "Title": "Error retrieving Recalls: The underlying provider failed on Open."}
+        for rows in ([fault], [{"RecallID": 0, "Title": None}], [{**fault, "RecallID": 7}], {"x": 1}, [None]):
+            with self.subTest(rows), tempfile.TemporaryDirectory() as folder, \
+                    mock.patch.object(alerts, "get_json", return_value=rows):
+                state = pathlib.Path(folder, "seen.json")
+                state.write_text('{"cpsc": ["1"]}', encoding="utf-8")
+                code, out, err = self.cli("cpsc", "--state", str(state))
+                self.assertEqual((code, out, state.read_text(encoding="utf-8")), (1, "", '{"cpsc": ["1"]}'))
+                self.assertIn("CPSC answered with an error instead of recalls. This does not mean", err)
+        with mock.patch.object(alerts, "get_json", return_value=[]):
+            self.assertEqual(self.cli("cpsc")[0], 0)
+
     def test_exit_codes(self):
         self.assertEqual(self.cli("cpsc")[0], 0)
         self.assertEqual(self.cli("cpsc", "--days", "0")[0], 2)

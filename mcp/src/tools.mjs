@@ -136,8 +136,8 @@ export const TOOLS = [
       + 'Changes to older contracts are left out. Defense contracts appear about 90 days after signing. It does not list open bids or grants.',
     inputSchema: schema({
       terms: words('Search words of 3 letters or more, e.g. "cybersecurity". An award that has any one of them is returned.'),
-      agency: { type: 'string', minLength: 2, maxLength: 120, description: 'Agency that signs the contract. Names and common abbreviations work, e.g. "Department of Energy" or "NASA".' },
-      funding_agency: { type: 'string', minLength: 2, maxLength: 120, description: 'Agency that pays, when it is not the one that signs.' },
+      agency: { type: 'string', minLength: 2, maxLength: 120, description: 'Agency that signs the contract. Names and common abbreviations work, e.g. "Department of Energy" or "NASA". Some agencies pay but let others sign: see funding_agency.' },
+      funding_agency: { type: 'string', minLength: 2, maxLength: 120, description: 'Agency that pays, when it is not the one that signs. Use it instead of agency for CISA, OSHA, FinCEN, DCAA, NRCS and other parts of departments whose contracts are signed by another office.' },
       recipient: { type: 'string', minLength: 3, maxLength: 120, description: 'Company that receives the contract.' },
       min_amount: { type: 'integer', minimum: 0, maximum: 1_000_000_000_000, default: 0, description: 'Smallest award in U.S. dollars.' },
       days: days(30, 365),
@@ -166,6 +166,8 @@ const answer = (source, total, results, note, notChecked = []) => ({ source, tot
 
 const sameWord = (x) => x.normalize('NFKD').replace(/\p{M}/gu, '').replace(/[\u2018\u2019\u02BC]/g, "'").replace(/\s+/g, ' ').toLowerCase();
 const asWritten = (x) => (!x.apart ? x.matchedText : x.apart.last ? `${x.apart.rest} ... ${x.apart.first}` : `${x.apart.first} ... ${x.apart.rest}`);
+// CPSC's search by date failed, and the recalls come out of its complete list. That list can be older than the search.
+const fromAll = (rows) => (rows?.newest ? ` The search by date of CPSC is failing, so its complete list was read instead. The newest recall in it is from ${rows.newest}: check https://www.cpsc.gov/Recalls for later ones.` : '');
 const newestFirst = (a, b) => String(b.date).localeCompare(String(a.date)) || String(b.recallNumber).localeCompare(String(a.recallNumber));
 // The answers of check(), one per id, exact matches first. The matching itself reads "Oakmere Foods Inc" as a product name and as
 // a company, with or without a product behind it. Up to 0.3.0 this file asked for the company in a second row.
@@ -208,7 +210,7 @@ async function checkProducts({ items, sources, days: daysBack }) {
   return answer(
     [wanted.includes('consumer') && CPSC, usesFda && OPENFDA_CREDIT].filter(Boolean).join('; '),
     results.filter((r) => r.recalls_found).length, results,
-    `Recalls of the last ${daysBack} days in ${names}. ${NOT_SAFE} A match is by text: compare brand, model and dates before you act. Many recalls list no UPC, so also check by name.${sameCompany([...found.values()].flatMap((r) => r.recalls.slice(0, SHOWN)))}${results.map((r, i) => (r.recalls_found || !found.get(String(i))?.elsewhere.length ? '' : otherProducts(r.item, found.get(String(i)).elsewhere))).join('')}${long.length ? ` The words have to appear in this order, so a long name rarely matches. Try 1 to 3 words for ${long.join(', ')}.` : ''}${usesFda ? ` ${FDA_LIMITS}` : ''}`,
+    `Recalls of the last ${daysBack} days in ${names}. ${NOT_SAFE} A match is by text: compare brand, model and dates before you act. Many recalls list no UPC, so also check by name.${fromAll(lists.get('consumer'))}${sameCompany([...found.values()].flatMap((r) => r.recalls.slice(0, SHOWN)))}${results.map((r, i) => (r.recalls_found || !found.get(String(i))?.elsewhere.length ? '' : otherProducts(r.item, found.get(String(i)).elsewhere))).join('')}${long.length ? ` The words have to appear in this order, so a long name rarely matches. Try 1 to 3 words for ${long.join(', ')}.` : ''}${usesFda ? ` ${FDA_LIMITS}` : ''}`,
     [...failed.map((f) => `${NAMES[f.source]}: ${f.why}`), ...why],
   );
 }
@@ -281,7 +283,7 @@ const RUN = {
       products: r.products.map((p) => p.name).filter(Boolean).slice(0, 10), hazards: r.hazards.map(cut), remedies: r.remedies.map(cut), upcs: r.upcs.slice(0, 20),
       level: r.matchLevel, matched: r.matchedKeywords, written_as: r.writtenAs, title_note: val(r.titleNote), url: val(r.url),
     }));
-    return answer(CPSC, rows.length, results, `Recalls ${a.by === 'updated' ? 'announced or published again' : 'announced'} in the last ${a.days} days. ${NOT_SAFE}${hint}`);
+    return answer(CPSC, rows.length, results, `Recalls ${a.by === 'updated' ? 'announced or published again' : 'announced'} in the last ${a.days} days. ${NOT_SAFE}${fromAll(raws)}${hint}`);
   },
 
   async search_fda_recalls(a) {
@@ -333,7 +335,7 @@ const RUN = {
   async search_federal_contracts(a) {
     if (!a.terms && !a.agency && !a.funding_agency && !a.recipient) throw new Error('Give at least one of terms, agency, funding_agency or recipient.');
     const rows = await contractRun({ daysBack: a.days, keywords: a.terms, agency: a.agency, fundingAgency: a.funding_agency, recipient: a.recipient, minAmount: a.min_amount, limit: a.limit, newAwardsOnly: true })
-      .catch((e) => { throw /^USAspending needs keywords/.test(e.message) ? e : upstream(e); });
+      .catch((e) => { throw /^(USAspending needs keywords|terms has only|recipient has no) /.test(e.message) ? e : upstream(e); });
     return answer('USAspending.gov', null, rows.map((r) => ({
       award_id: val(r.awardId), recipient: val(r.recipient), amount_usd: Number.isFinite(r.awardAmountUsd) ? r.awardAmountUsd : null, awarding_agency: val(r.awardingAgency), awarding_sub_agency: val(r.awardingSubAgency),
       signed: isoDate(r.signedDate), start: isoDate(r.startDate), end: isoDate(r.endDate), description: cut(r.description), url: val(r.url),

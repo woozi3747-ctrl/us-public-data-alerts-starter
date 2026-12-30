@@ -53,6 +53,15 @@ test('--state prints a record once, then the next one', () => {
   assert.deepEqual(ids, ['20002', '26003', null]);
 });
 
+test('the error record of CPSC ends in an error, and the state file stays as it is', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'alerts-')); const file = join(folder, 'seen.json'); const hook = join(folder, 'fault.mjs');
+  for (const row of [{ RecallID: 0, RecallNumber: null, LastPublishDate: null, Title: 'Error retrieving Recalls: The underlying provider failed on Open.' }, { RecallID: 0, Title: null }, { RecallID: 7, RecallNumber: '7', Title: 'Error retrieving Recalls: x' }]) {
+    writeFileSync(hook, `globalThis.fetch = async () => new Response(${JSON.stringify(JSON.stringify([row]))});`); writeFileSync(file, '{"cpsc":["1"]}');
+    const r = spawnSync(process.execPath, ['--import', hook, path('../node/alerts.mjs'), 'cpsc', '--state', file], { encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stdout, readFileSync(file, 'utf8')], [1, '', '{"cpsc":["1"]}']); assert.match(r.stderr, /CPSC answered with an error instead of recalls. This does not mean that there are none/);
+  }
+});
+
 test('exit codes: 0 done, 2 bad arguments, 3 vehicle not checked', () => {
   assert.equal(cli('cpsc').status, 0);
   assert.equal(cli('cpsc', '--days', '0').status, 2);

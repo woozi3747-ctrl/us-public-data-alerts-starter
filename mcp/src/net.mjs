@@ -4,8 +4,9 @@
 //   - a pause between requests to NHTSA, which asks not to be used for bulk lookups. "Nothing under this name" is kept for a minute,
 //     because one question about a vehicle leads to the same name in several ways
 // No Node-only imports.
+import { FAULT, isFault } from '../vendor/cpsc/cpsc-record.js';
 
-export const VERSION = '0.3.5';
+export const VERSION = '0.3.6';
 const MINUTE = 60_000;
 const CACHE_MS = 15 * MINUTE;
 const NOTHING_MS = MINUTE; // NHTSA answers HTTP 400 for a name without recalls
@@ -89,7 +90,10 @@ export async function fetch(address, init = {}) {
     }
   }
   if (res.ok) {
-    try { JSON.parse(text); } catch { throw new Error(`${name} sent a page that is not data`); }
+    let data;
+    try { data = JSON.parse(text); } catch { throw new Error(`${name} sent a page that is not data`); }
+    // CPSC reports a fault with HTTP 200. It must not be kept, and it must not read as a recall.
+    if (name === 'CPSC' && Array.isArray(data) && isFault(data)) throw new Error(FAULT);
     if (isGet) remember(key, text);
     return jsonResponse(text);
   }
