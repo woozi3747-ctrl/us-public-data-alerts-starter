@@ -1,0 +1,9 @@
+{
+  "$schema": "https://glama.ai/mcp/schemas/server.json",
+  "maintainers": ["woozi3747-ctrl"],
+  "baseImage": "debian:trixie-slim",
+  "nodeVersion": "24",
+  "buildSteps": [],
+  "cmdArguments": ["mcp-proxy", "--", "node", "mcp/server.mjs"],
+  "placeholderArguments": {}
+}
